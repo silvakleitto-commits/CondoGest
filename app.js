@@ -2185,6 +2185,8 @@ function renderAdmChamados() {
           else if (t.status === 'Em andamento') { badgeClass = 'open'; label = 'Em andamento'; }
           else if (t.priority === 'Alta') { badgeClass = 'overdue'; label = 'Prioridade Alta'; }
 
+          const photoCount = Array.isArray(t.photos) ? t.photos.length : 0;
+
           return `
             <div class="app-card clickable" onclick="openTicketModal('admin', '${t.id}')">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
@@ -2193,9 +2195,12 @@ function renderAdmChamados() {
               </div>
               <h4 style="font-size:15px;font-weight:700;color:#0f172a;">${t.title}</h4>
               <p style="font-size:13px;color:#475569;margin-top:4px;">${t.description}</p>
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid #f1f5f9;font-size:12px;color:#64748b;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid #f1f5f9;font-size:12px;color:#64748b;gap:8px;flex-wrap:wrap;">
                 <span>🏢 ${t.condoName} (${t.unit})</span>
-                <span>📅 ${t.date}</span>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  ${photoCount > 0 ? `<span style="color:#1d4ed8;font-weight:700;">📷 ${photoCount} mídia(s)</span>` : ''}
+                  <span>📅 ${t.date}</span>
+                </div>
               </div>
             </div>
           `;
@@ -2900,11 +2905,30 @@ function payAllOverdueBoletos() {
   renderAll();
 }
 
+function openTicketPhotoZoomModal(side, ticketId, idx) {
+  const t = AppState.db.tickets.find(x => x.id === ticketId);
+  const p = t && Array.isArray(t.photos) ? t.photos[idx] : null;
+  if (!p || !p.imageData) return;
+
+  AppState.activeModal = {
+    title: `${t.id} — ${p.caption || 'Mídia anexada'}`,
+    html: `
+      <div style="text-align:center;margin-bottom:14px;">
+        <img src="${p.imageData}" alt="${p.caption || 'Foto do chamado'}" style="max-width:100%;max-height:65vh;border-radius:12px;border:1px solid #e2e8f0;object-fit:contain;" />
+      </div>
+      <button class="btn-primary-blue" onclick="openTicketModal('${side}', '${ticketId}')">← Voltar ao chamado</button>
+    `
+  };
+  renderAll();
+}
+
 function openTicketModal(side, ticketId) {
   const t = AppState.db.tickets.find(x => x.id === ticketId);
   if (!t) return;
 
   const isAdmin = side === 'admin' || AppState.viewMode === 'admin';
+  const photos = Array.isArray(t.photos) ? t.photos : [];
+
   AppState.activeModal = {
     title: `${t.id} — ${t.title}`,
     html: `
@@ -2917,6 +2941,22 @@ function openTicketModal(side, ticketId) {
         <div>🏢 <strong>Condomínio:</strong> ${t.condoName} (${t.unit})</div>
         <div>👤 <strong>Solicitante:</strong> ${t.author} · ${t.date}</div>
       </div>
+
+      ${photos.length > 0 ? `
+        <h5 style="font-size:12.5px;font-weight:700;color:#0f172a;margin-bottom:8px;">Mídias Anexadas (${photos.length})</h5>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-bottom:14px;">
+          ${photos.map((p, idx) => p.imageData ? `
+            <div onclick="openTicketPhotoZoomModal('${side}', '${t.id}', ${idx})" style="cursor:pointer;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;" title="Clique para ampliar">
+              <img src="${p.imageData}" alt="${p.caption || 'Mídia'}" style="width:100%;height:96px;object-fit:cover;display:block;" />
+              <div style="padding:5px 8px;font-size:11px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🔍 ${p.caption || 'Ampliar'}</div>
+            </div>
+          ` : `
+            <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;font-size:12px;color:#475569;background:#f8fafc;">
+              📷 ${p.caption || 'Foto anexada'}
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
 
       <h5 style="font-size:12.5px;font-weight:700;color:#0f172a;margin-bottom:6px;">Histórico de Atendimento</h5>
       <div style="background:#f8fafc;border-radius:8px;padding:10px;margin-bottom:14px;max-height:130px;overflow-y:auto;">
@@ -2950,10 +2990,39 @@ function updateTicketStatus(ticketId, newStatus) {
     text: `Status alterado pelo Gestor para "${newStatus}".`
   });
 
+  syncAdminRow('tickets', {
+    id: t.id,
+    title: t.title,
+    category: t.category,
+    description: t.description,
+    date: t.date,
+    short_date: t.shortDate,
+    status: t.status,
+    priority: t.priority,
+    condo_name: t.condoName,
+    unit: t.unit,
+    author: t.author,
+    visible_to_resident: t.visibleToResident,
+    linked_pending_id: t.linkedPendingId,
+    photos: t.photos,
+    history: t.history
+  });
+
   if (t.linkedPendingId) {
     const p = AppState.db.pendings.find(x => x.id === t.linkedPendingId);
     if (p) {
       p.status = newStatus === 'Concluído' ? 'Resolvida' : 'Em análise';
+      syncAdminRow('pendings', {
+        id: p.id,
+        title: p.title,
+        subtitle: p.subtitle,
+        condo_name: p.condoName,
+        date: p.date,
+        priority: p.priority,
+        status: p.status,
+        origin: p.origin,
+        linked_ticket_id: p.linkedTicketId
+      });
     }
   }
 
