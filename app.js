@@ -1168,10 +1168,49 @@ function renderResNovoChamado() {
 
 function handleFilePhotoSelect(e) {
   const file = e.target.files && e.target.files[0];
-  const name = file ? file.name.slice(0, 22) : `Foto ${AppState.draftPhotos.length + 1}`;
-  AppState.draftPhotos.push({ caption: name });
-  showToast('Foto anexada!');
-  renderAll();
+  if (!file) return;
+
+  const savedDraft = {
+    condo: document.getElementById('newTicketCondo')?.value || '',
+    unit: document.getElementById('newTicketUnit')?.value || '',
+    category: document.getElementById('newTicketCategory')?.value || '',
+    title: document.getElementById('newTicketTitle')?.value || '',
+    desc: document.getElementById('newTicketDesc')?.value || ''
+  };
+
+  const name = file.name.slice(0, 22);
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    const img = new Image();
+    img.onload = function() {
+      const maxDim = 800;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      AppState.draftPhotos.push({ caption: name, imageData: canvas.toDataURL('image/jpeg', 0.75) });
+      showToast('Foto anexada!');
+      renderAll();
+      if (document.getElementById('newTicketCondo') && savedDraft.condo) document.getElementById('newTicketCondo').value = savedDraft.condo;
+      if (document.getElementById('newTicketUnit') && savedDraft.unit) document.getElementById('newTicketUnit').value = savedDraft.unit;
+      if (document.getElementById('newTicketCategory') && savedDraft.category) document.getElementById('newTicketCategory').value = savedDraft.category;
+      if (document.getElementById('newTicketTitle') && savedDraft.title) document.getElementById('newTicketTitle').value = savedDraft.title;
+      if (document.getElementById('newTicketDesc') && savedDraft.desc) document.getElementById('newTicketDesc').value = savedDraft.desc;
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
 }
 
 function removeDraftPhoto(idx) {
@@ -1179,14 +1218,17 @@ function removeDraftPhoto(idx) {
   renderAll();
 }
 
-function submitNewResidentTicket(e) {
+async function submitNewResidentTicket(e) {
   e.preventDefault();
   const condoEl = document.getElementById('newTicketCondo');
   const unitEl = document.getElementById('newTicketUnit');
-  const category = document.getElementById('newTicketCategory').value;
-  const title = document.getElementById('newTicketTitle').value.trim();
-  const description = document.getElementById('newTicketDesc').value.trim();
-  if (!title) return;
+  const category = document.getElementById('newTicketCategory')?.value || '';
+  const title = document.getElementById('newTicketTitle')?.value.trim() || '';
+  const description = document.getElementById('newTicketDesc')?.value.trim() || '';
+  if (!title) {
+    showToast('Informe o título do problema.');
+    return;
+  }
 
   const user = AppState.db.currentUser.resident;
   const condoName = (condoEl ? condoEl.value.trim() : '') || user.condoName || AppState.db.condos[0]?.name || 'Condomínio';
@@ -1240,22 +1282,27 @@ function submitNewResidentTicket(e) {
     const resAuth = AppState.db.session.residentAuth;
     const sb = window.CondoCloud.getSupabaseClient();
     if (resAuth && sb) {
-      sb.rpc('resident_create_ticket', {
-        p_cpf: resAuth.cpf,
-        p_password: resAuth.password,
-        p_ticket_id: newTicket.id,
-        p_pending_id: newPending.id,
-        p_title: newTicket.title,
-        p_category: newTicket.category,
-        p_description: newTicket.description,
-        p_priority: newTicket.priority,
-        p_condo_name: newTicket.condoName,
-        p_unit: newTicket.unit,
-        p_author: newTicket.author,
-        p_date: newTicket.date,
-        p_short_date: newTicket.shortDate,
-        p_photos: newTicket.photos
-      }).catch(() => {});
+      try {
+        const { error } = await sb.rpc('resident_create_ticket', {
+          p_cpf: resAuth.cpf,
+          p_password: resAuth.password,
+          p_ticket_id: newTicket.id,
+          p_pending_id: newPending.id,
+          p_title: newTicket.title,
+          p_category: newTicket.category,
+          p_description: newTicket.description,
+          p_priority: newTicket.priority,
+          p_condo_name: newTicket.condoName,
+          p_unit: newTicket.unit,
+          p_author: newTicket.author,
+          p_date: newTicket.date,
+          p_short_date: newTicket.shortDate,
+          p_photos: newTicket.photos
+        });
+        if (error) console.error('Erro RPC resident_create_ticket:', error);
+      } catch (err) {
+        console.error('Erro ao enviar chamado para nuvem:', err);
+      }
     } else {
       syncAdminRow('tickets', {
         id: newTicket.id,
@@ -2776,7 +2823,7 @@ function openBoletoDetailModal(boletoId) {
   renderAll();
 }
 
-function paySingleBoleto(boletoId) {
+async function paySingleBoleto(boletoId) {
   const b = AppState.db.boletos.find(x => x.id === boletoId);
   if (b) {
     b.status = 'Pago';
@@ -2788,13 +2835,17 @@ function paySingleBoleto(boletoId) {
       const resAuth = AppState.db.session.residentAuth;
       const sb = window.CondoCloud.getSupabaseClient();
       if (resAuth && sb) {
-        sb.rpc('resident_pay_boleto', {
-          p_cpf: resAuth.cpf,
-          p_password: resAuth.password,
-          p_boleto_id: b.id,
-          p_paid_date: b.paidDate,
-          p_receipt_id: b.receiptId
-        }).catch(() => {});
+        try {
+          await sb.rpc('resident_pay_boleto', {
+            p_cpf: resAuth.cpf,
+            p_password: resAuth.password,
+            p_boleto_id: b.id,
+            p_paid_date: b.paidDate,
+            p_receipt_id: b.receiptId
+          });
+        } catch (err) {
+          console.error('Erro RPC resident_pay_boleto:', err);
+        }
       } else {
         syncAdminRow('boletos', {
           id: b.id,
@@ -2989,7 +3040,7 @@ function openSpaceReserveModal(spaceId) {
   renderAll();
 }
 
-function confirmSpaceReservation(spaceId) {
+async function confirmSpaceReservation(spaceId) {
   const sp = AppState.db.spaces.find(x => x.id === spaceId);
   const dateInput = document.getElementById('reserveDateInput');
   const unitInput = document.getElementById('reserveUnitInput');
@@ -3015,12 +3066,16 @@ function confirmSpaceReservation(spaceId) {
       const resAuth = AppState.db.session.residentAuth;
       const sb = window.CondoCloud.getSupabaseClient();
       if (resAuth && sb) {
-        sb.rpc('resident_reserve_space', {
-          p_cpf: resAuth.cpf,
-          p_password: resAuth.password,
-          p_space_id: sp.id,
-          p_reservation: newReservation
-        }).catch(() => {});
+        try {
+          await sb.rpc('resident_reserve_space', {
+            p_cpf: resAuth.cpf,
+            p_password: resAuth.password,
+            p_space_id: sp.id,
+            p_reservation: newReservation
+          });
+        } catch (err) {
+          console.error('Erro RPC resident_reserve_space:', err);
+        }
       } else {
         syncAdminRow('spaces', {
           id: sp.id,
