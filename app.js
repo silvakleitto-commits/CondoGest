@@ -1606,35 +1606,42 @@ function renderResReservas() {
   const weekDays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
   const firstDay = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
+  let todayBrIso = '';
+  try {
+    todayBrIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  } catch (e) {
+    todayBrIso = new Date().toISOString().slice(0, 10);
+  }
 
   const cells = [];
-  for (let i = 0; i < firstDay; i++) cells.push('');
+  for (let i = 0; i < firstDay; i++) cells.push('<div></div>');
   for (let d = 1; d <= daysInMonth; d++) {
     const mm = String(month + 1).padStart(2, '0');
     const dd = String(d).padStart(2, '0');
     const iso = `${year}-${mm}-${dd}`;
     const br = `${dd}/${mm}/${year}`;
+    const isToday = iso === todayBrIso;
 
     const bookedSpaces = filteredSpaces.filter(sp => (sp.reservations || []).some(r => r.date === br));
     const allBooked = bookedSpaces.length === filteredSpaces.length;
     const someBooked = bookedSpaces.length > 0 && !allBooked;
 
     let bg = '#ffffff';
-    let border = '#e2e8f0';
+    let border = isToday ? '#2563eb' : '#e2e8f0';
     let badge = `<span style="font-size:10px;color:#059669;font-weight:600;">Livre</span>`;
     if (allBooked) {
       bg = '#fef2f2';
-      border = '#fecaca';
+      border = isToday ? '#2563eb' : '#fecaca';
       badge = `<span style="font-size:10px;color:#dc2626;font-weight:700;">Ocupado</span>`;
     } else if (someBooked) {
       bg = '#fffbeb';
-      border = '#fde68a';
+      border = isToday ? '#2563eb' : '#fde68a';
       badge = `<span style="font-size:10px;color:#d97706;font-weight:700;">${filteredSpaces.length - bookedSpaces.length} livre(s)</span>`;
     }
 
     cells.push(`
-      <button type="button" onclick="handleCalendarDayClick('${iso}')" style="background:${bg};border:1px solid ${border};border-radius:10px;padding:8px 4px;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;">
-        <span style="font-size:14px;font-weight:700;color:#0f172a;">${d}</span>
+      <button type="button" onclick="handleCalendarDayClick('${iso}')" style="background:${bg};border:${isToday ? '2px' : '1px'} solid ${border};border-radius:10px;padding:8px 4px;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;">
+        <span style="font-size:14px;font-weight:700;color:${isToday ? '#1d4ed8' : '#0f172a'};">${d}${isToday ? ' · Hoje' : ''}</span>
         ${badge}
       </button>
     `);
