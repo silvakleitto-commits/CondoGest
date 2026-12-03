@@ -297,24 +297,33 @@ begin
     ), '[]'::jsonb),
     'boletos', coalesce((
       select jsonb_agg(jsonb_build_object(
-        'id', b.id, 'month', b.month, 'type', b.type, 'dueDate', b.due_date,
+        'id', b.id, 'condoName', b.condo_name, 'residentCpf', b.resident_cpf,
+        'month', b.month, 'type', b.type, 'dueDate', b.due_date,
         'paidDate', b.paid_date, 'amount', b.amount, 'status', b.status,
         'unit', b.unit, 'barcode', b.barcode, 'receiptId', b.receipt_id, 'breakdown', b.breakdown
       ) order by b.created_at desc)
       from public.boletos b
       where b.syndic_id = v_res.syndic_id
-        and (b.resident_cpf = v_res.cpf or b.unit = v_res.unit or b.resident_cpf = '')
+        and (
+          regexp_replace(coalesce(b.resident_cpf, ''), '\D', '', 'g') = regexp_replace(v_res.cpf, '\D', '', 'g')
+          or (
+            coalesce(b.resident_cpf, '') = ''
+            and lower(trim(coalesce(b.unit, ''))) = lower(trim(coalesce(v_res.unit, '')))
+            and (coalesce(b.condo_name, '') = '' or b.condo_name = v_res.condo_name)
+          )
+        )
     ), '[]'::jsonb),
     'tickets', coalesce((
       select jsonb_agg(jsonb_build_object(
         'id', t.id, 'title', t.title, 'category', t.category, 'description', t.description,
         'date', t.date, 'shortDate', t.short_date, 'status', t.status, 'priority', t.priority,
-        'condoName', t.condo_name, 'unit', t.unit, 'author', t.author,
+        'condoName', t.condo_name, 'unit', t.unit, 'author', t.author, 'residentCpf', t.resident_cpf,
         'visibleToResident', t.visible_to_resident, 'linkedPendingId', t.linked_pending_id,
         'photos', t.photos, 'history', t.history
       ) order by t.created_at desc)
       from public.tickets t
-      where t.syndic_id = v_res.syndic_id and t.condo_name = v_res.condo_name
+      where t.syndic_id = v_res.syndic_id
+        and regexp_replace(coalesce(t.resident_cpf, ''), '\D', '', 'g') = regexp_replace(v_res.cpf, '\D', '', 'g')
     ), '[]'::jsonb),
     'documents', coalesce((
       select jsonb_agg(jsonb_build_object(

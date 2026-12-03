@@ -386,10 +386,23 @@ async function handleUnifiedLoginSubmit(e) {
 function logoutSession() {
   if (window.CondoCloud) {
     window.CondoCloud.logoutCloud();
+    if (window.CondoCloud.isCloudEnabled()) {
+      AppState.db.condos = [];
+      AppState.db.residents = [];
+      AppState.db.boletos = [];
+      AppState.db.tickets = [];
+      AppState.db.inspections = [];
+      AppState.db.pendings = [];
+      AppState.db.documents = [];
+      AppState.db.spaces = [];
+      AppState.db.notices = [];
+    }
   }
   AppState.db.session.isLoggedIn = false;
   AppState.db.session.activeRole = null;
   AppState.db.session.residentAuth = null;
+  AppState.draftTicket = null;
+  AppState.draftPhotos = [];
   AppState.activeModal = null;
   window.CondoData.saveDB(AppState.db);
   showToast('Você saiu da conta.');
@@ -1277,6 +1290,7 @@ async function submitNewResidentTicket(e) {
     condoName,
     unit,
     author: user.fullName || 'Condômino',
+    residentCpf: user.cpf || '',
     visibleToResident: true,
     linkedPendingId: newPendingId,
     photos: [...AppState.draftPhotos],
@@ -1339,6 +1353,7 @@ async function submitNewResidentTicket(e) {
         condo_name: newTicket.condoName,
         unit: newTicket.unit,
         author: newTicket.author,
+        resident_cpf: newTicket.residentCpf,
         visible_to_resident: newTicket.visibleToResident,
         linked_pending_id: newTicket.linkedPendingId,
         photos: newTicket.photos,
@@ -1366,7 +1381,14 @@ async function submitNewResidentTicket(e) {
 }
 
 function renderResMeusChamados() {
-  const myTickets = AppState.db.tickets;
+  const user = AppState.db.currentUser.resident || {};
+  const userCpfDigits = String(user.cpf || '').replace(/\D/g, '');
+  const myTickets = (AppState.db.tickets || []).filter(t => {
+    if (!userCpfDigits) return true;
+    const tCpfDigits = String(t.residentCpf || '').replace(/\D/g, '');
+    if (tCpfDigits) return tCpfDigits === userCpfDigits;
+    return t.author === user.fullName;
+  });
   const openCount = myTickets.filter(t => t.status !== 'Concluído').length;
 
   const filtered = myTickets.filter(t => {
