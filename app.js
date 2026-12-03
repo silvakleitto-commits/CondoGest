@@ -16,7 +16,7 @@ const AppState = {
 
   // Abas internas
   myTicketsTab: 'Todos',
-  docsTab: 'Todos',
+  docsTab: 'Regulamentos',
   reservasTab: 'Reservas',
 
   condosTab: 'Todos',
@@ -1241,7 +1241,7 @@ function renderResMeusChamados() {
 }
 
 function renderResDocumentos() {
-  const tabs = ['Todos', 'Regulamentos', 'Atas'];
+  const tabs = ['Regulamentos', 'Atas', 'Todos'];
   const filtered = AppState.db.documents.filter(d => {
     if (AppState.docsTab === 'Todos') return true;
     return d.category === AppState.docsTab;
@@ -1254,15 +1254,13 @@ function renderResDocumentos() {
           <button class="filter-pill ${AppState.docsTab === t ? 'active' : ''}" onclick="AppState.docsTab='${t}'; renderAll();">${t}</button>
         `).join('')}
       </div>
-      <button class="btn-solid-sm" onclick="openNewDocumentModal()">+ Adicionar Documento</button>
     </div>
 
     ${filtered.length === 0 ? `
       <div class="empty-state-box">
         <div class="empty-icon">📁</div>
-        <h4>Nenhum documento cadastrado</h4>
-        <p>Adicione regulamentos internos, atas de assembleia ou prestações de contas.</p>
-        <button class="btn-solid-sm" onclick="openNewDocumentModal()">+ Cadastrar Documento</button>
+        <h4>Nenhum documento disponível</h4>
+        <p>Os regulamentos internos, atas de assembleia e documentos publicados pela administração aparecerão aqui para leitura.</p>
       </div>
     ` : `
       <div class="cards-grid-list">
@@ -2482,12 +2480,18 @@ function closeModal() {
 }
 
 function renderModal(modalObj) {
+  const sheetStyle = modalObj.maximized
+    ? 'max-width:96vw;width:96vw;height:90vh;max-height:90vh;display:flex;flex-direction:column;'
+    : '';
   return `
     <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
-      <div class="modal-sheet">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-          <h3 style="font-size:17px;font-weight:800;color:#0f172a;">${modalObj.title}</h3>
-          <button class="back-icon-btn" onclick="closeModal()">✕</button>
+      <div class="modal-sheet" style="${sheetStyle}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">
+          <h3 style="font-size:17px;font-weight:800;color:#0f172a;margin:0;">${modalObj.title}</h3>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            ${modalObj.headerActions || ''}
+            <button class="back-icon-btn" onclick="closeModal()">✕</button>
+          </div>
         </div>
         ${modalObj.html}
       </div>
@@ -3034,15 +3038,24 @@ function resolvePendingItem(pendId) {
   showToast('Pendência marcada como resolvida!');
 }
 
-function openDocumentModal(docId) {
+function openDocumentModal(docId, isMaximized = false) {
   const doc = AppState.db.documents.find(d => d.id === docId);
   if (!doc) return;
+  const contentStyle = isMaximized
+    ? 'background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:18px;font-size:15px;color:#1e293b;line-height:1.7;margin-bottom:16px;white-space:pre-wrap;overflow-y:auto;flex:1;'
+    : 'background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;font-size:13.5px;color:#334155;line-height:1.6;margin-bottom:16px;white-space:pre-wrap;max-height:50vh;overflow-y:auto;';
   AppState.activeModal = {
     title: doc.title,
+    maximized: isMaximized,
+    headerActions: `
+      <button class="btn-outline-sm" onclick="openDocumentModal('${doc.id}', ${!isMaximized})" title="${isMaximized ? 'Restaurar tamanho' : 'Maximizar leitura'}">
+        ${isMaximized ? '🗗 Restaurar' : '⛶ Maximizar'}
+      </button>
+    `,
     html: `
       <div style="font-size:12px;color:#64748b;margin-bottom:10px;">${doc.category} · ${doc.updatedAt}</div>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;font-size:13.5px;color:#334155;line-height:1.55;margin-bottom:16px;">
-        ${doc.summary}
+      <div style="${contentStyle}">
+        ${doc.summary || ''}
       </div>
       <button class="btn-primary-blue" onclick="closeModal()">Fechar</button>
     `
