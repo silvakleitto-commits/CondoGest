@@ -451,6 +451,44 @@ async function handleUnifiedLoginSubmit(e) {
       return;
     }
 
+    if (String(res.resident?.unit || '').startsWith('__VISTORIADOR__:')) {
+      let meta = {};
+      try { meta = JSON.parse(String(res.resident.unit).slice('__VISTORIADOR__:'.length)); } catch (e) {}
+      if (meta.active === false) {
+        showToast('Seu acesso foi desativado pelo Gestor.');
+        renderAll();
+        return;
+      }
+      AppState.db.condos = res.condos || [];
+      AppState.db.tickets = res.tickets || [];
+      AppState.db.inspections = res.inspections || [];
+      AppState.db.pendings = res.pendings || [];
+      AppState.db.documents = res.documents || [];
+      AppState.db.spaces = res.spaces || [];
+      AppState.db.notices = res.notices || [];
+      const fullName = res.resident.fullName || 'Vistoriador';
+      AppState.db.currentUser.admin = {
+        id: res.resident.id,
+        name: fullName.split(' ')[0],
+        fullName,
+        cpf: cpf.replace(/\D/g, ''),
+        role: 'Vistoriador',
+        isInspector: true,
+        allowedCondos: Array.isArray(meta.condos) ? meta.condos : ['Todos'],
+        permissions: meta.permissions || { dashboard: true, agenda: true, vistoria: true, pendencias: true, chamados: true, relatorio: true },
+        dateLabel: getTodayLabel()
+      };
+      AppState.db.session.isLoggedIn = true;
+      AppState.db.session.activeRole = 'admin';
+      AppState.db.session.residentAuth = null;
+      AppState.viewMode = 'admin';
+      AppState.adminScreen = getFirstAllowedAdminScreen();
+      window.CondoData.saveDB(AppState.db);
+      showToast(`Bem-vindo, ${AppState.db.currentUser.admin.name}!`);
+      renderAll();
+      return;
+    }
+
     AppState.db.currentUser.resident = res.resident;
     AppState.db.condos = res.condos || [];
     AppState.db.boletos = res.boletos || [];
@@ -638,9 +676,14 @@ function renderAll() {
   // 2) Se estiver logado -> Mostra o Sistema Web Normal (Sidebar + Header + Conteúdo)
   const isRes = AppState.viewMode === 'resident';
   const currentUser = isRes ? AppState.db.currentUser.resident : AppState.db.currentUser.admin;
-  const residentSubtitle = [currentUser.unit, currentUser.condoName || AppState.db.condos[0]?.name]
+  const cleanUnit = String(currentUser.unit || '').startsWith('__VISTORIADOR__:') ? 'Vistoriador' : currentUser.unit;
+  const residentSubtitle = [cleanUnit, currentUser.condoName || AppState.db.condos[0]?.name]
     .filter(Boolean)
     .join(' · ') || 'Portal do Condômino';
+  const portalLabel = isRes
+    ? 'Portal do Condômino'
+    : (isInspectorUser() ? 'Portal do Vistoriador' : 'Portal do Gestor');
+  const adminRoleLabel = isInspectorUser() ? 'Vistoriador' : (currentUser.role || 'Gestor');
 
   root.innerHTML = `
     <div class="web-app-layout">
@@ -651,7 +694,7 @@ function renderAll() {
             <div class="sidebar-brand-logo">${Icons.buildingLogo}</div>
             <div>
               <h2>ProCondominios</h2>
-              <span>${isRes ? 'Portal do Condômino' : 'Painel da Administradora'}</span>
+              <span>${portalLabel}</span>
             </div>
           </div>
 
@@ -661,9 +704,9 @@ function renderAll() {
         </div>
 
         <div class="sidebar-footer">
-          <div class="sidebar-user-box">
+          <div class="sidebar-user-box" style="word-break:break-word;overflow-wrap:anywhere;">
             <strong>${currentUser.fullName || currentUser.name || 'Usuário'}</strong>
-            <span>${isRes ? residentSubtitle : currentUser.role}</span>
+            <span>${isRes ? residentSubtitle : adminRoleLabel}</span>
           </div>
 
           ${!isRes ? `
