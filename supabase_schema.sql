@@ -218,7 +218,7 @@ create or replace function public.create_resident_account(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_uid uuid := auth.uid();
@@ -255,7 +255,7 @@ create or replace function public.resident_login_and_fetch(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_res public.residents%rowtype;
@@ -364,7 +364,7 @@ create or replace function public.resident_create_ticket(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_res public.residents%rowtype;
@@ -413,7 +413,7 @@ create or replace function public.resident_pay_boleto(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_res public.residents%rowtype;
@@ -447,7 +447,7 @@ create or replace function public.resident_reserve_space(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_res public.residents%rowtype;
