@@ -1855,11 +1855,14 @@ function renderAdmVistoria() {
       ` : `
         <div class="cards-grid-list">
           ${ins.photos.map(ph => `
-            <div class="app-card" style="display:flex;justify-content:space-between;align-items:center;">
-              <div>
-                <span style="font-size:11.5px;font-weight:700;color:#1d4ed8;">${ph.area}</span>
-                <h4 style="font-size:14px;font-weight:700;color:#0f172a;margin:3px 0;">${ph.caption}</h4>
-                <p style="font-size:12px;color:#64748b;">${ph.date}</p>
+            <div class="app-card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+              <div style="display:flex;align-items:center;gap:12px;">
+                ${ph.imageData ? `<img src="${ph.imageData}" alt="${ph.caption}" style="width:64px;height:64px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0;flex-shrink:0;" />` : ''}
+                <div>
+                  <span style="font-size:11.5px;font-weight:700;color:#1d4ed8;">${ph.area}</span>
+                  <h4 style="font-size:14px;font-weight:700;color:#0f172a;margin:3px 0;">${ph.caption}</h4>
+                  <p style="font-size:12px;color:#64748b;">${ph.date}</p>
+                </div>
               </div>
               <span class="status-badge ${ph.tag === 'Pendência' ? 'overdue' : 'paid'}">${ph.tag}</span>
             </div>
@@ -1934,16 +1937,61 @@ function saveInspectionDraft() {
   showToast('Progresso da vistoria salvo!');
 }
 
+function createPendingRecord({ title, subtitle, condoName, priority = 'Média', origin = 'Vistoria' }) {
+  const newPend = {
+    id: 'pend-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+    title,
+    subtitle: subtitle || 'Item pendente identificado na vistoria',
+    condoName: condoName || 'Condomínio',
+    date: todayFormatted().slice(0, 5),
+    priority,
+    status: 'Em análise',
+    origin,
+    linkedTicketId: null
+  };
+  AppState.db.pendings.unshift(newPend);
+  syncAdminRow('pendings', {
+    id: newPend.id,
+    title: newPend.title,
+    subtitle: newPend.subtitle,
+    condo_name: newPend.condoName,
+    date: newPend.date,
+    priority: newPend.priority,
+    status: newPend.status,
+    origin: newPend.origin,
+    linked_ticket_id: newPend.linkedTicketId
+  });
+  return newPend;
+}
+
 function completeInspection(insId) {
   const ins = AppState.db.inspections.find(i => i.id === insId);
   if (ins) {
     const total = ins.checklist.length;
     const checked = ins.checklist.filter(c => c.checked).length;
     ins.status = (total > 0 && checked === total) ? 'Concluída' : 'Concluída (Com Pendências)';
+
+    const uncheckedItems = ins.checklist.filter(c => !c.checked);
+    uncheckedItems.forEach(item => {
+      const originLabel = `Vistoria ${ins.date} (${ins.id})`;
+      const alreadyExists = AppState.db.pendings.some(p =>
+        p.condoName === ins.condoName && p.title === `Pendência: ${item.name}` && p.origin === originLabel
+      );
+      if (!alreadyExists) {
+        createPendingRecord({
+          title: `Pendência: ${item.name}`,
+          subtitle: item.note || `Item não verificado / não conforme na vistoria (${ins.type})`,
+          condoName: ins.condoName,
+          priority: 'Média',
+          origin: originLabel
+        });
+      }
+    });
+
     window.CondoData.saveDB(AppState.db);
     syncInspectionCloud(ins);
   }
-  showToast('Vistoria finalizada! Relatório atualizado.');
+  showToast('Vistoria finalizada! Relatório e pendências atualizados.');
   AppState.adminScreen = 'adm-relatorio';
   renderAll();
 }
@@ -2164,9 +2212,30 @@ function renderAdmRelatorio() {
       <div class="cards-grid-list" style="margin-bottom:20px;">
         ${ins.photos.map(p => `
           <div class="app-card">
+            ${p.imageData ? `<img src="${p.imageData}" alt="${p.caption}" style="width:100%;max-height:180px;object-fit:cover;border-radius:10px;margin-bottom:10px;border:1px solid #e2e8f0;" />` : ''}
             <div style="font-size:11.5px;font-weight:700;color:#1d4ed8;">${p.area}</div>
             <div style="font-size:14px;font-weight:700;color:#0f172a;margin:3px 0;">${p.caption}</div>
             <div style="font-size:12px;color:#64748b;">${p.date} · <strong>${p.tag}</strong></div>
+          </div>
+        `).join('')}
+      </div>
+    `}
+
+    <div class="section-header-row">
+      <h3>Pendências Encontradas (${condoPendings.length})</h3>
+    </div>
+    ${condoPendings.length === 0 ? `<p style="font-size:13px;color:#64748b;margin-bottom:20px;">Nenhuma pendência registrada para este condomínio.</p>` : `
+      <div class="cards-grid-list" style="margin-bottom:20px;">
+        ${condoPendings.map(p => `
+          <div class="app-card clickable" onclick="openPendingDetailModal('${p.id}')">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <span class="status-badge ${p.status === 'Resolvida' ? 'paid' : p.priority === 'Urgente' ? 'overdue' : 'open'}">
+                ${p.status === 'Resolvida' ? '✓ Resolvida' : p.priority}
+              </span>
+              <span style="font-size:12px;color:#64748b;">${p.date}</span>
+            </div>
+            <div style="font-size:14px;font-weight:700;color:#0f172a;">${p.title}</div>
+            <div style="font-size:12.5px;color:#475569;margin-top:3px;">${p.subtitle}</div>
           </div>
         `).join('')}
       </div>
@@ -2493,10 +2562,67 @@ function saveNewChecklistItem(insId) {
   showToast('Item adicionado ao checklist!');
 }
 
+function handleVistoriaPhotoFile(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      const maxDim = 800;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      const compressed = canvas.toDataURL('image/jpeg', 0.75);
+      AppState.draftVistoriaPhotoData = compressed;
+
+      const preview = document.getElementById('phPreviewImg');
+      const placeholder = document.getElementById('phUploadPlaceholder');
+      if (preview) {
+        preview.src = compressed;
+        preview.style.display = 'block';
+      }
+      if (placeholder) {
+        placeholder.style.display = 'none';
+      }
+      showToast('Foto carregada!');
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
 function openAddVistoriaPhotoModal(insId) {
+  AppState.draftVistoriaPhotoData = null;
   AppState.activeModal = {
     title: 'Registrar Foto na Vistoria',
     html: `
+      <div class="form-group">
+        <label class="form-label">Selecionar Foto</label>
+        <div class="photo-upload-dropzone" onclick="document.getElementById('phFileInput').click()">
+          <div id="phUploadPlaceholder">
+            <div style="color:#64748b;margin-bottom:6px;">${Icons.camera}</div>
+            <div style="font-size:13.5px;font-weight:600;color:#334155;">Clique para escolher ou tirar uma foto</div>
+            <div style="font-size:12px;color:#94a3b8;margin-top:2px;">JPG, PNG ou WebP</div>
+          </div>
+          <img id="phPreviewImg" src="" alt="Pré-visualização" style="display:none;max-width:100%;max-height:180px;border-radius:10px;margin:0 auto;object-fit:cover;" />
+        </div>
+        <input type="file" id="phFileInput" accept="image/*" style="display:none;" onchange="handleVistoriaPhotoFile(event)" />
+      </div>
       <div class="form-group">
         <label class="form-label">Ambiente / Local</label>
         <input type="text" id="phAreaInput" class="form-control" placeholder="Ex: Garagem / Elevador / Fachada" />
@@ -2524,17 +2650,32 @@ function saveVistoriaPhoto(insId) {
   const area = document.getElementById('phAreaInput').value.trim() || 'Área Comum';
   const caption = document.getElementById('phCaptionInput').value.trim() || 'Registro fotográfico';
   const tag = document.getElementById('phTagInput').value;
+  const imageData = AppState.draftVistoriaPhotoData || null;
 
   ins.photos.unshift({
     id: 'ph-' + Date.now(),
     area,
     caption,
     date: todayFormatted() + ' ' + new Date().toTimeString().slice(0, 5),
-    tag
+    tag,
+    imageData
   });
+
+  if (tag === 'Pendência') {
+    createPendingRecord({
+      title: `${area}: ${caption}`,
+      subtitle: `Irregularidade registrada por foto na vistoria (${ins.type})`,
+      condoName: ins.condoName,
+      priority: 'Média',
+      origin: `Vistoria ${ins.date} (Foto)`
+    });
+  }
+
+  AppState.draftVistoriaPhotoData = null;
   window.CondoData.saveDB(AppState.db);
+  syncInspectionCloud(ins);
   closeModal();
-  showToast('Foto registrada na vistoria!');
+  showToast(tag === 'Pendência' ? 'Foto salva e pendência registrada!' : 'Foto registrada na vistoria!');
 }
 
 function openNewPendingModal(defaultCondo = '') {
@@ -2584,16 +2725,12 @@ function saveManualPending() {
     return;
   }
 
-  AppState.db.pendings.unshift({
-    id: 'pend-' + Date.now(),
+  createPendingRecord({
     title,
     subtitle,
     condoName,
-    date: todayFormatted().slice(0, 5),
     priority,
-    status: 'Em análise',
-    origin: 'Cadastro manual / Vistoria',
-    linkedTicketId: null
+    origin: 'Cadastro manual / Vistoria'
   });
   window.CondoData.saveDB(AppState.db);
   closeModal();
