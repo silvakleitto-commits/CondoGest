@@ -503,7 +503,6 @@ function renderAll() {
   const residentSubtitle = [currentUser.unit, currentUser.condoName || AppState.db.condos[0]?.name]
     .filter(Boolean)
     .join(' · ') || 'Portal do Condômino';
-  const canSwitchPreview = !AppState.db.session.residentAuth;
 
   root.innerHTML = `
     <div class="web-app-layout">
@@ -553,17 +552,6 @@ function renderAll() {
           </div>
 
           <div class="web-topbar-right">
-            ${canSwitchPreview ? `
-              <div class="role-pill-switch" title="Alternar visão para testar a integração">
-                <button class="role-pill-btn res ${isRes ? 'active' : ''}" onclick="switchProfileRole('resident')">
-                  🏠 Visão Inquilino
-                </button>
-                <button class="role-pill-btn adm ${!isRes ? 'active' : ''}" onclick="switchProfileRole('admin')">
-                  🏢 Visão Gestor
-                </button>
-              </div>
-            ` : ''}
-
             <button class="btn-outline-sm" onclick="logoutSession()">
               ${Icons.logout} Sair
             </button>
