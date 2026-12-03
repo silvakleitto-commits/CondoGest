@@ -726,11 +726,8 @@ function renderWebLoginPage() {
           </div>
         </div>
 
-        <div style="font-size:12.5px;color:#64748b;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-          <span>© CondoGest — Plataforma Web de Gestão Condominial</span>
-          <button type="button" onclick="openCloudConfigModal()" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.16);color:${cloudOn ? '#6ee7b7' : '#fde68a'};padding:6px 12px;border-radius:8px;font-size:12px;cursor:pointer;">
-            ${cloudOn ? '☁️ Supabase Conectado' : '⚙️ Conectar Banco na Nuvem (Supabase)'}
-          </button>
+        <div style="font-size:12.5px;color:#64748b;">
+          © CondoGest — Plataforma Web de Gestão Condominial
         </div>
       </div>
 
