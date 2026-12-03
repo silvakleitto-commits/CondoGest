@@ -1084,10 +1084,34 @@ function renderResPendencias() {
   `;
 }
 
+function updateTicketDraftField(field, val) {
+  if (!AppState.draftTicket) AppState.draftTicket = {};
+  AppState.draftTicket[field] = val;
+}
+
+function escapeAttr(val) {
+  return String(val || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 function renderResNovoChamado() {
   const user = AppState.db.currentUser.resident || {};
+  const draft = AppState.draftTicket || {};
   const hasCondos = AppState.db.condos.length > 0;
-  const selectedCondo = user.condoName || AppState.db.condos[0]?.name || '';
+  const selectedCondo = draft.condo || user.condoName || AppState.db.condos[0]?.name || '';
+  const unitValue = draft.unit !== undefined ? draft.unit : (user.unit || '');
+  const selectedCategory = draft.category || '';
+  const titleValue = draft.title || '';
+  const descValue = draft.desc || '';
+
+  const categories = [
+    'Hidráulica / Infiltração',
+    'Elevadores',
+    'Iluminação / Elétrica',
+    'Segurança / Portaria',
+    'Limpeza e Conservação',
+    'Barulho / Convivência',
+    'Outros'
+  ];
 
   return `
     <div class="form-card-container">
@@ -1096,42 +1120,36 @@ function renderResNovoChamado() {
           <div class="form-group">
             <label class="form-label">Condomínio</label>
             ${hasCondos ? `
-              <select id="newTicketCondo" class="form-control">
-                ${AppState.db.condos.map(c => `<option value="${c.name}" ${c.name === selectedCondo ? 'selected' : ''}>${c.name}</option>`).join('')}
+              <select id="newTicketCondo" class="form-control" onchange="updateTicketDraftField('condo', this.value)">
+                ${AppState.db.condos.map(c => `<option value="${escapeAttr(c.name)}" ${c.name === selectedCondo ? 'selected' : ''}>${c.name}</option>`).join('')}
               </select>
             ` : `
-              <input type="text" id="newTicketCondo" class="form-control" placeholder="Nome do condomínio" value="${selectedCondo}" />
+              <input type="text" id="newTicketCondo" class="form-control" placeholder="Nome do condomínio" value="${escapeAttr(selectedCondo)}" oninput="updateTicketDraftField('condo', this.value)" />
             `}
           </div>
 
           <div class="form-group">
             <label class="form-label">Unidade / Local</label>
-            <input type="text" id="newTicketUnit" class="form-control" placeholder="Ex: Apto. 101 - Bloco A" value="${user.unit || ''}" />
+            <input type="text" id="newTicketUnit" class="form-control" placeholder="Ex: Apto. 101 - Bloco A" value="${escapeAttr(unitValue)}" oninput="updateTicketDraftField('unit', this.value)" />
           </div>
         </div>
 
         <div class="form-group">
           <label class="form-label">Categoria da Solicitação</label>
-          <select id="newTicketCategory" class="form-control" required>
+          <select id="newTicketCategory" class="form-control" required onchange="updateTicketDraftField('category', this.value)">
             <option value="">Selecione uma categoria</option>
-            <option value="Hidráulica / Infiltração">Hidráulica / Infiltração</option>
-            <option value="Elevadores">Elevadores</option>
-            <option value="Iluminação / Elétrica">Iluminação / Elétrica</option>
-            <option value="Segurança / Portaria">Segurança / Portaria</option>
-            <option value="Limpeza e Conservação">Limpeza e Conservação</option>
-            <option value="Barulho / Convivência">Barulho / Convivência</option>
-            <option value="Outros">Outros</option>
+            ${categories.map(cat => `<option value="${cat}" ${cat === selectedCategory ? 'selected' : ''}>${cat}</option>`).join('')}
           </select>
         </div>
 
         <div class="form-group">
           <label class="form-label">Título do Problema</label>
-          <input type="text" id="newTicketTitle" class="form-control" placeholder="Ex: Vazamento na garagem" required />
+          <input type="text" id="newTicketTitle" class="form-control" placeholder="Ex: Vazamento na garagem" value="${escapeAttr(titleValue)}" oninput="updateTicketDraftField('title', this.value)" required />
         </div>
 
         <div class="form-group">
           <label class="form-label">Descrição Detalhada</label>
-          <textarea id="newTicketDesc" class="form-control" placeholder="Descreva o problema e a localização exata..." required></textarea>
+          <textarea id="newTicketDesc" class="form-control" placeholder="Descreva o problema e a localização exata..." oninput="updateTicketDraftField('desc', this.value)" required>${descValue}</textarea>
         </div>
 
         <div class="form-group">
@@ -1166,18 +1184,21 @@ function renderResNovoChamado() {
   `;
 }
 
+function snapshotTicketDraft() {
+  AppState.draftTicket = {
+    condo: document.getElementById('newTicketCondo')?.value || AppState.draftTicket?.condo || '',
+    unit: document.getElementById('newTicketUnit')?.value ?? AppState.draftTicket?.unit ?? '',
+    category: document.getElementById('newTicketCategory')?.value || AppState.draftTicket?.category || '',
+    title: document.getElementById('newTicketTitle')?.value || AppState.draftTicket?.title || '',
+    desc: document.getElementById('newTicketDesc')?.value || AppState.draftTicket?.desc || ''
+  };
+}
+
 function handleFilePhotoSelect(e) {
   const file = e.target.files && e.target.files[0];
   if (!file) return;
 
-  const savedDraft = {
-    condo: document.getElementById('newTicketCondo')?.value || '',
-    unit: document.getElementById('newTicketUnit')?.value || '',
-    category: document.getElementById('newTicketCategory')?.value || '',
-    title: document.getElementById('newTicketTitle')?.value || '',
-    desc: document.getElementById('newTicketDesc')?.value || ''
-  };
-
+  snapshotTicketDraft();
   const name = file.name.slice(0, 22);
   const reader = new FileReader();
   reader.onload = function(ev) {
@@ -1202,11 +1223,6 @@ function handleFilePhotoSelect(e) {
       AppState.draftPhotos.push({ caption: name, imageData: canvas.toDataURL('image/jpeg', 0.75) });
       showToast('Foto anexada!');
       renderAll();
-      if (document.getElementById('newTicketCondo') && savedDraft.condo) document.getElementById('newTicketCondo').value = savedDraft.condo;
-      if (document.getElementById('newTicketUnit') && savedDraft.unit) document.getElementById('newTicketUnit').value = savedDraft.unit;
-      if (document.getElementById('newTicketCategory') && savedDraft.category) document.getElementById('newTicketCategory').value = savedDraft.category;
-      if (document.getElementById('newTicketTitle') && savedDraft.title) document.getElementById('newTicketTitle').value = savedDraft.title;
-      if (document.getElementById('newTicketDesc') && savedDraft.desc) document.getElementById('newTicketDesc').value = savedDraft.desc;
     };
     img.src = ev.target.result;
   };
@@ -1214,6 +1230,7 @@ function handleFilePhotoSelect(e) {
 }
 
 function removeDraftPhoto(idx) {
+  snapshotTicketDraft();
   AppState.draftPhotos.splice(idx, 1);
   renderAll();
 }
@@ -1336,6 +1353,7 @@ async function submitNewResidentTicket(e) {
   }
 
   AppState.draftPhotos = [];
+  AppState.draftTicket = null;
   AppState.residentScreen = 'res-meus-chamados';
   showToast(`Chamado ${newTicketId} enviado com sucesso!`);
   renderAll();
