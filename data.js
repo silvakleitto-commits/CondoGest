@@ -268,7 +268,7 @@ async function fetchSyndicWorkspaceCloud(syndicId) {
       status: c.status,
       conformity: c.conformity
     })),
-    residents: (residentsRes.data || []).map(r => ({
+    residents: (residentsRes.data || []).filter(r => !String(r.unit || '').startsWith('__VISTORIADOR__:')).map(r => ({
       id: r.id,
       condoId: r.condo_id,
       condoName: r.condo_name,
@@ -278,6 +278,22 @@ async function fetchSyndicWorkspaceCloud(syndicId) {
       unit: r.unit,
       status: r.status
     })),
+    teamMembers: (residentsRes.data || []).filter(r => String(r.unit || '').startsWith('__VISTORIADOR__:')).map(r => {
+      let meta = {};
+      try { meta = JSON.parse(String(r.unit).slice('__VISTORIADOR__:'.length)); } catch (e) {}
+      const cleanCpf = String(r.cpf || '').replace(/\D/g, '');
+      return {
+        id: r.id,
+        name: r.full_name,
+        cpf: cleanCpf,
+        password: meta.password || cleanCpf.slice(0, 6),
+        role: 'Vistoriador',
+        active: meta.active !== false,
+        condos: Array.isArray(meta.condos) ? meta.condos : ['Todos'],
+        permissions: meta.permissions || { dashboard: true, agenda: true, vistoria: true, pendencias: true, chamados: true, relatorio: true },
+        createdAt: r.created_at || ''
+      };
+    }),
     boletos: (boletosRes.data || []).map(b => ({
       id: b.id,
       condoName: b.condo_name,

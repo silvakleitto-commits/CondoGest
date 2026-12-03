@@ -232,21 +232,82 @@ async function handleUnifiedLoginSubmit(e) {
   if (role === 'inspector') {
     const rawCpf = document.getElementById('loginCpfInput')?.value.trim() || '';
     const cleanCpf = rawCpf.replace(/\D/g, '');
-    const password = document.getElementById('loginPassInput')?.value || '';
+    const formattedCpf = formatCPFFromDigits(cleanCpf);
+    const password = (document.getElementById('loginPassInput')?.value || '').trim();
     if (cleanCpf.length !== 11 || !password) {
       showToast('Informe um CPF válido (11 dígitos) e a senha.');
       return;
     }
 
+    if (cloudOn) {
+      AppState.authLoading = true;
+      renderAll();
+      let cloudRes = await window.CondoCloud.loginResidentCloud({ cpf: formattedCpf, password });
+      if (!cloudRes.ok && cleanCpf !== formattedCpf) {
+        cloudRes = await window.CondoCloud.loginResidentCloud({ cpf: cleanCpf, password });
+      }
+      AppState.authLoading = false;
+
+      if (cloudRes.ok && cloudRes.resident && String(cloudRes.resident.unit || '').startsWith('__VISTORIADOR__:')) {
+        let meta = {};
+        try { meta = JSON.parse(String(cloudRes.resident.unit).slice('__VISTORIADOR__:'.length)); } catch (e) {}
+        if (meta.active === false) {
+          showToast('Seu acesso foi desativado pelo Gestor.');
+          renderAll();
+          return;
+        }
+
+        AppState.db.condos = cloudRes.condos || [];
+        AppState.db.tickets = cloudRes.tickets || [];
+        AppState.db.inspections = cloudRes.inspections || [];
+        AppState.db.pendings = cloudRes.pendings || [];
+        AppState.db.documents = cloudRes.documents || [];
+        AppState.db.spaces = cloudRes.spaces || [];
+        AppState.db.notices = cloudRes.notices || [];
+
+        const fullName = cloudRes.resident.fullName || 'Vistoriador';
+        AppState.db.currentUser.admin = {
+          id: cloudRes.resident.id,
+          name: fullName.split(' ')[0],
+          fullName,
+          cpf: cleanCpf,
+          role: 'Vistoriador',
+          isInspector: true,
+          allowedCondos: Array.isArray(meta.condos) ? meta.condos : ['Todos'],
+          permissions: meta.permissions || {
+            dashboard: true,
+            agenda: true,
+            vistoria: true,
+            pendencias: true,
+            chamados: true,
+            relatorio: true
+          },
+          dateLabel: getTodayLabel()
+        };
+        AppState.db.session.isLoggedIn = true;
+        AppState.db.session.activeRole = 'admin';
+        AppState.db.session.residentAuth = null;
+        AppState.viewMode = 'admin';
+        AppState.adminScreen = getFirstAllowedAdminScreen();
+        window.CondoData.saveDB(AppState.db);
+
+        showToast(`Bem-vindo, ${AppState.db.currentUser.admin.name}!`);
+        renderAll();
+        return;
+      }
+    }
+
     const member = (AppState.db.teamMembers || []).find(m =>
-      String(m.cpf || '').replace(/\D/g, '') === cleanCpf && m.password === password
+      String(m.cpf || '').replace(/\D/g, '') === cleanCpf && String(m.password || '').trim() === password
     );
     if (!member) {
       showToast('CPF ou senha do vistoriador incorretos.');
+      renderAll();
       return;
     }
     if (member.active === false) {
       showToast('Seu acesso foi desativado pelo Gestor.');
+      renderAll();
       return;
     }
 
@@ -307,6 +368,7 @@ async function handleUnifiedLoginSubmit(e) {
       if (workspace) {
         AppState.db.condos = workspace.condos;
         AppState.db.residents = workspace.residents;
+        AppState.db.teamMembers = workspace.teamMembers || [];
         AppState.db.boletos = workspace.boletos;
         AppState.db.tickets = workspace.tickets;
         AppState.db.inspections = workspace.inspections;
@@ -2557,7 +2619,34 @@ function openNewTeamMemberModal(editId = '') {
   renderAll();
 }
 
-function saveTeamMember(editId = '') {
+async function syncTeamMemberCloud(member, isUpdate = false) {
+  if (!window.CondoCloud || !window.CondoCloud.isCloudEnabled() || !AppState.db.currentUser.admin?.id) return;
+  if (isInspectorUser()) return;
+  const cleanCpf = String(member.cpf || '').replace(/\D/g, '');
+  const formattedCpf = formatCPFFromDigits(cleanCpf);
+  const firstCondo = (AppState.db.condos || [])[0];
+  if (!firstCondo) return;
+  if (isUpdate) {
+    await window.CondoCloud.deleteResidentCloud(member.id);
+  }
+  await window.CondoCloud.createResidentCloud({
+    id: member.id,
+    condoId: firstCondo.id,
+    condoName: (member.condos || []).join(', ') || firstCondo.name,
+    fullName: member.name,
+    cpf: formattedCpf,
+    email: '',
+    unit: '__VISTORIADOR__:' + JSON.stringify({
+      active: member.active !== false,
+      condos: member.condos || [],
+      permissions: member.permissions || {},
+      password: member.password
+    }),
+    password: member.password
+  });
+}
+
+async function saveTeamMember(editId = '') {
   const name = document.getElementById('tmNameInput')?.value.trim() || '';
   const rawCpf = document.getElementById('tmCpfInput')?.value.trim() || '';
   const cleanCpf = rawCpf.replace(/\D/g, '');
@@ -2591,6 +2680,7 @@ function saveTeamMember(editId = '') {
   }
 
   const initialPassword = cleanCpf.slice(0, 6);
+  let targetMember = null;
   if (editId) {
     const existing = AppState.db.teamMembers.find(m => m.id === editId);
     if (existing) {
@@ -2599,10 +2689,11 @@ function saveTeamMember(editId = '') {
       existing.condos = condos;
       existing.permissions = permissions;
       if (!existing.password) existing.password = initialPassword;
+      targetMember = existing;
     }
     showToast(`Permissões de "${name}" atualizadas!`);
   } else {
-    AppState.db.teamMembers.push({
+    targetMember = {
       id: 'tm-' + Date.now(),
       name,
       cpf: cleanCpf,
@@ -2612,24 +2703,29 @@ function saveTeamMember(editId = '') {
       condos,
       permissions,
       createdAt: todayFormatted()
-    });
+    };
+    AppState.db.teamMembers.push(targetMember);
     showToast(`Vistoriador "${name}" cadastrado! Senha inicial: ${initialPassword}`);
   }
 
   window.CondoData.saveDB(AppState.db);
   closeModal();
+  if (targetMember) {
+    await syncTeamMemberCloud(targetMember, Boolean(editId));
+  }
 }
 
-function toggleTeamMemberActive(memberId) {
+async function toggleTeamMemberActive(memberId) {
   const m = (AppState.db.teamMembers || []).find(x => x.id === memberId);
   if (!m) return;
   m.active = m.active === false;
   window.CondoData.saveDB(AppState.db);
   showToast(m.active ? `Acesso de "${m.name}" ativado.` : `Acesso de "${m.name}" desativado.`);
   renderAll();
+  await syncTeamMemberCloud(m, true);
 }
 
-function resetTeamMemberPassword(memberId) {
+async function resetTeamMemberPassword(memberId) {
   const m = (AppState.db.teamMembers || []).find(x => x.id === memberId);
   if (!m) return;
   const newPass = String(m.cpf || '').replace(/\D/g, '').slice(0, 6);
@@ -2637,13 +2733,17 @@ function resetTeamMemberPassword(memberId) {
   window.CondoData.saveDB(AppState.db);
   showToast(`Senha de "${m.name}" redefinida para ${newPass} (6 primeiros dígitos do CPF).`);
   renderAll();
+  await syncTeamMemberCloud(m, true);
 }
 
-function deleteTeamMember(memberId) {
+async function deleteTeamMember(memberId) {
   AppState.db.teamMembers = (AppState.db.teamMembers || []).filter(x => x.id !== memberId);
   window.CondoData.saveDB(AppState.db);
   showToast('Vistoriador removido da equipe.');
   renderAll();
+  if (window.CondoCloud && window.CondoCloud.isCloudEnabled() && !isInspectorUser()) {
+    await window.CondoCloud.deleteResidentCloud(memberId);
+  }
 }
 
 function renderAdmAgenda() {
@@ -4283,12 +4383,14 @@ window.addEventListener('DOMContentLoaded', async () => {
     window.CondoCloud.isCloudEnabled() &&
     AppState.db.session?.isLoggedIn &&
     AppState.db.session?.activeRole === 'admin' &&
+    !isInspectorUser() &&
     AppState.db.currentUser.admin?.id
   ) {
     const workspace = await window.CondoCloud.fetchSyndicWorkspaceCloud(AppState.db.currentUser.admin.id);
     if (workspace) {
       AppState.db.condos = workspace.condos;
       AppState.db.residents = workspace.residents;
+      AppState.db.teamMembers = workspace.teamMembers || [];
       AppState.db.boletos = workspace.boletos;
       AppState.db.tickets = workspace.tickets;
       AppState.db.inspections = workspace.inspections;
