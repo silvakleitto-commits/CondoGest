@@ -39,6 +39,7 @@ const AppState = {
   relatorioTab: 'Resumo',
 
   authLoading: false,
+  publicView: 'landing', // 'landing' | 'login'
   draftPhotos: [],
   activeModal: null
 };
@@ -507,10 +508,11 @@ function renderAll() {
 
   const isLoggedIn = AppState.db.session && AppState.db.session.isLoggedIn;
 
-  // 1) Se não estiver logado -> Mostra a Página de Login Web em Tela Cheia
+  // 1) Se não estiver logado -> Mostra Landing Page ou Tela de Login
   if (!isLoggedIn) {
+    const showLanding = AppState.publicView !== 'login' && typeof renderLandingPage === 'function';
     root.innerHTML = `
-      ${renderWebLoginPage()}
+      ${showLanding ? renderLandingPage() : renderWebLoginPage()}
       ${AppState.activeModal ? renderModal(AppState.activeModal) : ''}
     `;
     return;
@@ -741,6 +743,13 @@ function renderWebLoginPage() {
       <!-- Coluna Direita: Formulário de Acesso / Criação de Conta -->
       <div class="web-login-form-side">
         <div class="web-login-card">
+          ${typeof renderLandingPage === 'function' ? `
+            <div style="margin-bottom:12px;">
+              <button type="button" onclick="backToLandingPage()" style="background:transparent;border:none;color:#93c5fd;font-size:12.5px;font-weight:600;cursor:pointer;padding:0;">
+                ← Voltar para o site
+              </button>
+            </div>
+          ` : ''}
           <div style="text-align:center;margin-bottom:18px;">
             <h2 style="font-size:22px;font-weight:800;">
               ${authMode === 'signup' ? 'Criar conta de Síndico' : 'Acesse sua conta'}

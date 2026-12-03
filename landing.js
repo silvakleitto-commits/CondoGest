@@ -1,0 +1,651 @@
+/**
+ * ProCondominios - Landing Page de Alta Conversão para Síndicos Profissionais
+ * Módulo isolado da aplicação logada.
+ */
+
+const LandingState = {
+  tourTab: 'syndic', // 'syndic' | 'resident' | 'inspection'
+  billingCycle: 'monthly', // 'monthly' | 'annual'
+  calcFee: 650,
+  calcUnits: 80
+};
+
+function getWhatsAppNumber() {
+  return (window.CONDOGEST_CONFIG && window.CONDOGEST_CONFIG.WHATSAPP_NUMBER) || '5555992076676';
+}
+
+function getWhatsAppLink(message) {
+  const num = getWhatsAppNumber();
+  return `https://wa.me/${num}?text=${encodeURIComponent(message)}`;
+}
+
+function openPortalFromLanding(role = 'resident', authMode = 'login') {
+  AppState.publicView = 'login';
+  AppState.db.session.loginChoiceRole = role;
+  AppState.db.session.authMode = role === 'admin' ? authMode : 'login';
+  window.CondoData.saveDB(AppState.db);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  renderAll();
+}
+
+function backToLandingPage() {
+  AppState.publicView = 'landing';
+  AppState.activeModal = null;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  renderAll();
+}
+
+function scrollToLandingSection(id) {
+  const el = document.getElementById(id);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function setLandingTourTab(tab) {
+  LandingState.tourTab = tab;
+  renderAll();
+}
+
+function toggleLandingBilling(cycle) {
+  LandingState.billingCycle = cycle;
+  renderAll();
+}
+
+function selectPlanForWhatsApp(planName, price) {
+  const cycleLabel = LandingState.billingCycle === 'annual' ? 'Anual' : 'Mensal';
+  const msg = `Olá! Tenho interesse em assinar o *Plano ${planName}* (${cycleLabel} - R$ ${price}/mês) da plataforma *ProCondominios*. Gostaria de ativar minha conta!`;
+  window.open(getWhatsAppLink(msg), '_blank', 'noopener');
+}
+
+function updateLandingCalculator() {
+  const feeEl = document.getElementById('lpCalcFee');
+  const unitsEl = document.getElementById('lpCalcUnits');
+  const fee = Math.max(0, parseFloat(feeEl?.value) || 0);
+  const units = Math.max(0, parseInt(unitsEl?.value, 10) || 0);
+
+  LandingState.calcFee = fee;
+  LandingState.calcUnits = units;
+
+  const monthlyBudget = fee * units;
+  const monthlySavings = monthlyBudget * 0.15;
+  const annualSavings = monthlySavings * 12;
+
+  const monthlyEl = document.getElementById('lpCalcMonthlyOut');
+  const annualEl = document.getElementById('lpCalcAnnualOut');
+  const budgetEl = document.getElementById('lpCalcBudgetOut');
+  if (monthlyEl) monthlyEl.textContent = formatBRL(monthlySavings);
+  if (annualEl) annualEl.textContent = formatBRL(annualSavings);
+  if (budgetEl) budgetEl.textContent = formatBRL(monthlyBudget);
+}
+
+function submitLandingChecklistLead(e) {
+  e.preventDefault();
+  const name = document.getElementById('lpLeadName')?.value.trim() || 'Síndico';
+  const email = document.getElementById('lpLeadEmail')?.value.trim() || '';
+  if (!email) {
+    showToast('Informe seu e-mail para liberar o checklist.');
+    return;
+  }
+
+  const items = [
+    '1. Conferência de extrato bancário vs. saldo do balancete mensal',
+    '2. Verificação de notas fiscais de todos os prestadores de serviço',
+    '3. Conferência dos recolhimentos de FGTS, INSS e impostos retidos',
+    '4. Checagem do saldo e movimentação do Fundo de Reserva',
+    '5. Análise da taxa de inadimplência e acordos vigentes',
+    '6. Validade do AVCB (Auto de Vistoria do Corpo de Bombeiros)',
+    '7. Laudo de manutenção preventiva de elevadores (RIA)',
+    '8. Limpeza semestral de caixas d’água e laudo de potabilidade',
+    '9. Recarga e teste hidrostático de extintores e mangueiras',
+    '10. Medição anual do SPDA (para-raios) e aterramento',
+    '11. Revisão de bombas de recalque, drenagem e gerador',
+    '12. Vigência e cobertura do seguro obrigatório da edificação',
+    '13. Comparativo de reajustes em contratos de portaria e limpeza',
+    '14. Registro fotográfico de áreas comuns e não-conformidades',
+    '15. Histórico de chamados de moradores e prazos de atendimento'
+  ];
+
+  AppState.activeModal = {
+    title: 'Checklist de 15 Itens — Gestão e Conselho Fiscal',
+    html: `
+      <p style="font-size:13px;color:#059669;font-weight:700;margin-bottom:10px;">
+        ✓ Material liberado para ${name} (${email})
+      </p>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;max-height:300px;overflow-y:auto;font-size:12.5px;color:#1e293b;line-height:1.7;margin-bottom:14px;">
+        ${items.map(it => `<div>${it}</div>`).join('')}
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <button class="btn-outline-sm" onclick="closeModal()">Fechar</button>
+        <button class="btn-solid-sm" onclick="window.print()">🖨️ Salvar / Imprimir PDF</button>
+      </div>
+    `
+  };
+  showToast('Checklist liberado!');
+  renderAll();
+}
+
+function submitLandingQuoteForm(e) {
+  e.preventDefault();
+  const name = document.getElementById('lpQuoteName')?.value.trim() || '';
+  const whatsapp = document.getElementById('lpQuotePhone')?.value.trim() || '';
+  const city = document.getElementById('lpQuoteCity')?.value.trim() || '';
+  const condos = document.getElementById('lpQuoteCondos')?.value.trim() || '';
+  const units = document.getElementById('lpQuoteUnits')?.value.trim() || '';
+  const challenge = document.getElementById('lpQuoteChallenge')?.value || '';
+
+  if (!name || !whatsapp) {
+    showToast('Preencha seu nome e WhatsApp.');
+    return;
+  }
+
+  const msg = [
+    `Olá! Sou *${name}* (${whatsapp}) e quero contratar a plataforma *ProCondominios*.`,
+    city ? `• Cidade/Bairro: ${city}` : '',
+    condos ? `• Condomínios na carteira: ${condos}` : '',
+    units ? `• Total aproximado de unidades: ${units}` : '',
+    challenge ? `• Principal desafio hoje: ${challenge}` : ''
+  ].filter(Boolean).join('\n');
+
+  showToast('Abrindo WhatsApp com sua solicitação...');
+  window.open(getWhatsAppLink(msg), '_blank', 'noopener');
+}
+
+function renderLandingTourMockup() {
+  const tab = LandingState.tourTab;
+  if (tab === 'resident') {
+    return `
+      <div class="lp-tour-panel">
+        <div class="lp-tour-info">
+          <span class="lp-badge-green">Portal do Condômino</span>
+          <h3>Autonomia para o morador, zero ruído para você</h3>
+          <p>Cada condômino acessa exclusivamente os dados da sua unidade com CPF e senha cadastrados por você ou importados em lote.</p>
+          <ul class="lp-check-list">
+            <li>✓ Segunda via de boletos com linha digitável e comprovante</li>
+            <li>✓ Abertura de chamados com foto e acompanhamento de status</li>
+            <li>✓ Reserva de salão de festas, churrasqueira e quadra</li>
+            <li>✓ Acesso a atas, regulamento interno e comunicados oficiais</li>
+          </ul>
+        </div>
+        <div class="lp-tour-screen">
+          <div class="lp-mock-bar"><span></span><span></span><span></span><small>Portal do Condômino · ProCondominios</small></div>
+          <div class="lp-mock-body">
+            <div class="lp-mock-alert">⚠️ 1 boleto em aberto · Vencimento 10/12</div>
+            <div class="lp-mock-grid-3">
+              <div class="lp-mock-tile">📄 Boletos</div>
+              <div class="lp-mock-tile">📅 Reservas</div>
+              <div class="lp-mock-tile">🔧 Chamados</div>
+            </div>
+            <div class="lp-mock-card">
+              <strong>#CH-1042 · Iluminação do hall</strong>
+              <span>Status: Em andamento · Foto anexada 📷</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (tab === 'inspection') {
+    return `
+      <div class="lp-tour-panel">
+        <div class="lp-tour-info">
+          <span class="lp-badge-blue">Vistorias & Laudos PDF</span>
+          <h3>Checklists em campo com fotos e relatório em 1 clique</h3>
+          <p>Execute vistorias pelo celular ou notebook, anexe fotos das áreas comuns e gere automaticamente pendências e laudos técnicos em PDF.</p>
+          <ul class="lp-check-list">
+            <li>✓ Índice de conformidade calculado automaticamente</li>
+            <li>✓ Itens não marcados viram pendências na hora</li>
+            <li>✓ Fotos comprimidas e organizadas por ambiente</li>
+            <li>✓ Exportação direta para PDF para prestação de contas</li>
+          </ul>
+        </div>
+        <div class="lp-tour-screen">
+          <div class="lp-mock-bar"><span></span><span></span><span></span><small>Relatório de Vistoria · ProCondominios</small></div>
+          <div class="lp-mock-body">
+            <div class="lp-mock-kpis">
+              <div><small>Verificados</small><strong>4 / 5</strong></div>
+              <div><small>Conformidade</small><strong style="color:#10b981;">80%</strong></div>
+              <div><small>Pendências</small><strong style="color:#f59e0b;">1</strong></div>
+            </div>
+            <div class="lp-mock-card">
+              <strong>✓ Hall de entrada · ✓ Elevadores · ✓ Piscina</strong>
+              <span>⚠️ Garagem: Lâmpada queimada (Foto anexada)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="lp-tour-panel">
+      <div class="lp-tour-info">
+        <span class="lp-badge-blue">Painel do Síndico Profissional</span>
+        <h3>Todos os seus condomínios em um único painel executivo</h3>
+        <p>Gerencie múltiplos condomínios, importe centenas de moradores via Excel/CSV com um clique e acompanhe chamados, pendências e finanças em tempo real.</p>
+        <ul class="lp-check-list">
+          <li>✓ Multi-condomínios isolados e organizados na nuvem</li>
+          <li>✓ Importação em lote de moradores (Excel, CSV ou texto)</li>
+          <li>✓ Central de chamados com fotos enviadas pelos moradores</li>
+          <li>✓ Agenda de vistorias e controle completo de pendências</li>
+        </ul>
+      </div>
+      <div class="lp-tour-screen">
+        <div class="lp-mock-bar"><span></span><span></span><span></span><small>Painel do Síndico · ProCondominios</small></div>
+        <div class="lp-mock-body">
+          <div class="lp-mock-kpis">
+            <div><small>Condomínios</small><strong>8</strong></div>
+            <div><small>Condôminos</small><strong>480</strong></div>
+            <div><small>Chamados</small><strong style="color:#2563eb;">3 ativos</strong></div>
+          </div>
+          <div class="lp-mock-card">
+            <strong>📥 Importação em lote concluída</strong>
+            <span>120 moradores cadastrados · Senha inicial gerada</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderLandingPage() {
+  const plans = (window.CONDOGEST_CONFIG && window.CONDOGEST_CONFIG.PLANS) || [];
+  const isAnnual = LandingState.billingCycle === 'annual';
+  const defaultWaMsg = 'Olá! Gostaria de conhecer os planos da plataforma ProCondominios para síndicos profissionais.';
+
+  const monthlyBudget = LandingState.calcFee * LandingState.calcUnits;
+  const monthlySavings = monthlyBudget * 0.15;
+  const annualSavings = monthlySavings * 12;
+
+  return `
+    <div class="lp-page">
+      <!-- Navbar Fixa -->
+      <header class="lp-navbar">
+        <div class="lp-container lp-nav-inner">
+          <div class="lp-brand" onclick="window.scrollTo({top:0,behavior:'smooth'})">
+            <div class="lp-brand-icon">${Icons.buildingLogo}</div>
+            <div>
+              <strong>ProCondominios</strong>
+              <span>Plataforma para Síndicos</span>
+            </div>
+          </div>
+
+          <nav class="lp-nav-links">
+            <a href="#lp-pilares" onclick="event.preventDefault(); scrollToLandingSection('lp-pilares')">Recursos</a>
+            <a href="#lp-tour" onclick="event.preventDefault(); scrollToLandingSection('lp-tour')">Plataforma</a>
+            <a href="#lp-planos" onclick="event.preventDefault(); scrollToLandingSection('lp-planos')">Planos</a>
+            <a href="#lp-calculadora" onclick="event.preventDefault(); scrollToLandingSection('lp-calculadora')">Calculadora</a>
+            <a href="#lp-contato" onclick="event.preventDefault(); scrollToLandingSection('lp-contato')">Contato</a>
+          </nav>
+
+          <div class="lp-nav-actions">
+            <button class="lp-btn-ghost" onclick="openPortalFromLanding('resident', 'login')">Acessar Portal</button>
+            <button class="lp-btn-emerald" onclick="scrollToLandingSection('lp-planos')">Ver Planos</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Hero Section -->
+      <section class="lp-hero">
+        <div class="lp-container lp-hero-grid">
+          <div class="lp-hero-copy">
+            <div class="lp-hero-pill">🚀 Sistema Web + PWA para Síndicos Profissionais e Administradoras</div>
+            <h1>Gestão Condominial Transparente, Técnica e Sem Improvisos.</h1>
+            <p class="lp-hero-sub">
+              A plataforma <strong>ProCondominios</strong> centraliza seus condomínios, vistorias com fotos e PDF, chamados de moradores e importação em lote — reduzindo custos, valorizando sua gestão e trazendo paz aos moradores.
+            </p>
+
+            <div class="lp-hero-ctas">
+              <button class="lp-btn-emerald-lg" onclick="scrollToLandingSection('lp-planos')">
+                Conhecer Planos de Assinatura →
+              </button>
+              <button class="lp-btn-outline-light" onclick="openPortalFromLanding('admin', 'login')">
+                Já sou Síndico · Entrar
+              </button>
+              <button class="lp-btn-outline-light" onclick="openPortalFromLanding('resident', 'login')">
+                🏠 Portal do Condômino
+              </button>
+            </div>
+
+            <div class="lp-hero-trust">
+              <span>✓ Acesso na nuvem 24/7</span>
+              <span>✓ Funciona no PC e celular</span>
+              <span>✓ Dados isolados por condomínio</span>
+            </div>
+          </div>
+
+          <!-- Mockup Notebook + Smartphone -->
+          <div class="lp-hero-visual">
+            <div class="lp-laptop-mock">
+              <div class="lp-laptop-top">
+                <span></span><span></span><span></span>
+                <small>procondominios.com.br — Painel do Síndico</small>
+              </div>
+              <div class="lp-laptop-screen">
+                <div class="lp-mock-kpis">
+                  <div><small>Condomínios</small><strong>6 Ativos</strong></div>
+                  <div><small>Conformidade</small><strong style="color:#10b981;">94%</strong></div>
+                  <div><small>Chamados</small><strong style="color:#3b82f6;">&lt; 24h</strong></div>
+                </div>
+                <div class="lp-mock-card" style="margin-top:10px;">
+                  <strong>📋 Vistoria Mensal · Ed. Horizonte</strong>
+                  <span>4 fotos anexadas · Relatório PDF pronto para assembleia</span>
+                </div>
+                <div class="lp-mock-card" style="margin-top:8px;">
+                  <strong>🔧 #CH-1028 · Reparo Portão Garagem</strong>
+                  <span>Morador Apto 302 · Concluído em 4h</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="lp-phone-mock">
+              <div class="lp-phone-notch"></div>
+              <div class="lp-phone-body">
+                <small style="color:#10b981;font-weight:700;">PORTAL DO MORADOR</small>
+                <strong>Olá, Condômino</strong>
+                <div class="lp-phone-btn">📄 2ª Via de Boleto</div>
+                <div class="lp-phone-btn">🔧 Abrir Chamado com Foto</div>
+                <div class="lp-phone-btn">📅 Reservar Salão</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Faixa de Números de Impacto -->
+      <section class="lp-metrics-strip">
+        <div class="lp-container lp-metrics-grid">
+          <div class="lp-metric-item">
+            <strong>+15%</strong>
+            <span>Economia média nos contratos revisados com controle técnico</span>
+          </div>
+          <div class="lp-metric-item">
+            <strong>100%</strong>
+            <span>Transparência documental e histórico em nuvem</span>
+          </div>
+          <div class="lp-metric-item">
+            <strong>&lt; 24h</strong>
+            <span>Agilidade operacional para triagem e resposta de chamados</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Seção 2: Os 4 Pilares da Plataforma -->
+      <section id="lp-pilares" class="lp-section">
+        <div class="lp-container">
+          <div class="lp-section-head">
+            <span class="lp-tag">Por que escolher o ProCondominios</span>
+            <h2>Tudo o que um Síndico Profissional precisa para escalar sua carteira</h2>
+            <p>Substitua planilhas soltas e grupos de WhatsApp por um processo profissional que impressiona conselheiros e moradores.</p>
+          </div>
+
+          <div class="lp-pillars-grid">
+            <div class="lp-pillar-card">
+              <div class="lp-pillar-icon blue">📊</div>
+              <h3>Prestação de Contas e Boletos</h3>
+              <p>Fim das pastas físicas confusas. Boletos, segunda via, comprovantes e documentos oficiais acessíveis 24/7 pelo celular do morador.</p>
+            </div>
+            <div class="lp-pillar-card">
+              <div class="lp-pillar-icon green">📋</div>
+              <h3>Vistorias Técnicas com PDF</h3>
+              <p>Checklists em campo com upload de fotos, cálculo automático de conformidade, geração de pendências e relatório pronto em PDF.</p>
+            </div>
+            <div class="lp-pillar-card">
+              <div class="lp-pillar-icon amber">🔧</div>
+              <h3>Chamados com Mídia e Prazos</h3>
+              <p>Moradores abrem chamados com foto direto do celular. Cada solicitação gera uma pendência rastreável até a conclusão.</p>
+            </div>
+            <div class="lp-pillar-card">
+              <div class="lp-pillar-icon purple">👥</div>
+              <h3>Importação em Lote (Excel/CSV)</h3>
+              <p>Cadastre centenas de moradores em segundos subindo sua planilha com Nome e CPF — a senha inicial já é gerada automaticamente.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Seção 3: Tour Interativo pela Plataforma -->
+      <section id="lp-tour" class="lp-section lp-bg-soft">
+        <div class="lp-container">
+          <div class="lp-section-head">
+            <span class="lp-tag">Tour Interativo</span>
+            <h2>Veja como o ProCondominios funciona na prática</h2>
+            <p>Alterne entre as visões abaixo para explorar os módulos do sistema.</p>
+          </div>
+
+          <div class="lp-tour-tabs">
+            <button class="lp-tour-tab ${LandingState.tourTab === 'syndic' ? 'active' : ''}" onclick="setLandingTourTab('syndic')">
+              🏢 Visão do Síndico
+            </button>
+            <button class="lp-tour-tab ${LandingState.tourTab === 'resident' ? 'active' : ''}" onclick="setLandingTourTab('resident')">
+              🏠 Visão do Morador
+            </button>
+            <button class="lp-tour-tab ${LandingState.tourTab === 'inspection' ? 'active' : ''}" onclick="setLandingTourTab('inspection')">
+              📋 Vistorias &amp; Conselho Fiscal
+            </button>
+          </div>
+
+          ${renderLandingTourMockup()}
+        </div>
+      </section>
+
+      <!-- Seção 4: Metodologia (Primeiros 90 Dias / Implantação) -->
+      <section class="lp-section">
+        <div class="lp-container">
+          <div class="lp-section-head">
+            <span class="lp-tag">Implantação Sem Atrito</span>
+            <h2>Da contratação à gestão profissional em 3 passos</h2>
+            <p>Um roteiro claro para você implantar o ProCondominios nos seus condomínios e apresentar resultados já nas primeiras assembleias.</p>
+          </div>
+
+          <div class="lp-steps-grid">
+            <div class="lp-step-card">
+              <div class="lp-step-num">Dias 1 a 30</div>
+              <h3>Diagnóstico e Cadastro</h3>
+              <p>Crie sua conta de Síndico, cadastre seus condomínios, suba atas/regulamentos e faça a primeira vistoria técnica com fotos e laudo em PDF.</p>
+            </div>
+            <div class="lp-step-card">
+              <div class="lp-step-num">Dias 31 a 60</div>
+              <h3>Implantação dos Moradores</h3>
+              <p>Importe sua planilha de condôminos em lote (Excel/CSV), libere o acesso por CPF e centralize todos os chamados e reservas na plataforma.</p>
+            </div>
+            <div class="lp-step-card">
+              <div class="lp-step-num">Dias 61 a 90</div>
+              <h3>Governança e Escala</h3>
+              <p>Acompanhe indicadores de inadimplência, resolva pendências preventivas e apresente relatórios transparentes que valorizam o seu trabalho.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Seção 5: PLANOS DE ASSINATURA PARA O SÍNDICO -->
+      <section id="lp-planos" class="lp-section lp-bg-dark">
+        <div class="lp-container">
+          <div class="lp-section-head light">
+            <span class="lp-tag light">Planos de Assinatura</span>
+            <h2>Escolha o plano ideal para a sua carteira de condomínios</h2>
+            <p>Planos flexíveis para síndicos profissionais e administradoras. Sem taxa de adesão e com ativação rápida.</p>
+
+            <div class="lp-billing-toggle">
+              <button class="${!isAnnual ? 'active' : ''}" onclick="toggleLandingBilling('monthly')">Mensal</button>
+              <button class="${isAnnual ? 'active' : ''}" onclick="toggleLandingBilling('annual')">Anual <span class="lp-save-pill">-20%</span></button>
+            </div>
+          </div>
+
+          <div class="lp-plans-grid">
+            ${plans.map(plan => {
+              const price = isAnnual ? plan.annualPrice : plan.monthlyPrice;
+              return `
+                <div class="lp-plan-card ${plan.popular ? 'popular' : ''}">
+                  ${plan.popular ? `<div class="lp-popular-ribbon">MAIS ESCOLHIDO</div>` : ''}
+                  <h3>${plan.name}</h3>
+                  <p class="lp-plan-sub">${plan.subtitle}</p>
+                  <div class="lp-plan-price">
+                    <span class="currency">R$</span>
+                    <span class="value">${price}</span>
+                    <span class="period">/mês</span>
+                  </div>
+                  <div class="lp-plan-cycle">${isAnnual ? 'Cobrança anual com desconto' : 'Cobrança mensal sem fidelidade'}</div>
+
+                  <ul class="lp-plan-features">
+                    ${plan.features.map(f => `<li><span>✓</span> ${f}</li>`).join('')}
+                  </ul>
+
+                  <button class="${plan.popular ? 'lp-btn-emerald-lg' : 'lp-btn-plan-outline'}" style="width:100%;margin-top:auto;" onclick="selectPlanForWhatsApp('${plan.name}', ${price})">
+                    Assinar Plano ${plan.name}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </section>
+
+      <!-- Seção 6: Calculadora de Economia + Isca Digital -->
+      <section id="lp-calculadora" class="lp-section lp-bg-soft">
+        <div class="lp-container lp-tools-grid">
+          <!-- Calculadora -->
+          <div class="lp-tool-card">
+            <span class="lp-tag">Calculadora de Retorno</span>
+            <h3>Quanto um condomínio pode economizar com gestão técnica?</h3>
+            <p style="font-size:13.5px;color:#475569;margin-bottom:16px;">
+              Simule o potencial de economia (estimativa de 15% com manutenção preventiva e revisão contratual) para apresentar em assembleia.
+            </p>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
+              <div>
+                <label class="form-label">Taxa condominial média (R$)</label>
+                <input type="number" id="lpCalcFee" class="form-control" value="${LandingState.calcFee}" oninput="updateLandingCalculator()" />
+              </div>
+              <div>
+                <label class="form-label">Número de unidades</label>
+                <input type="number" id="lpCalcUnits" class="form-control" value="${LandingState.calcUnits}" oninput="updateLandingCalculator()" />
+              </div>
+            </div>
+
+            <div class="lp-calc-results">
+              <div>
+                <small>Orçamento mensal</small>
+                <strong id="lpCalcBudgetOut">${formatBRL(monthlyBudget)}</strong>
+              </div>
+              <div>
+                <small>Economia mensal est.</small>
+                <strong id="lpCalcMonthlyOut" style="color:#059669;">${formatBRL(monthlySavings)}</strong>
+              </div>
+              <div>
+                <small>Economia anual est.</small>
+                <strong id="lpCalcAnnualOut" style="color:#1d4ed8;">${formatBRL(annualSavings)}</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Isca Digital -->
+          <div class="lp-tool-card">
+            <span class="lp-tag" style="background:#d1fae5;color:#047857;">Material Gratuito</span>
+            <h3>Checklist de 15 Itens para Vistorias e Prestação de Contas</h3>
+            <p style="font-size:13.5px;color:#475569;margin-bottom:16px;">
+              Baixe gratuitamente o roteiro completo que síndicos profissionais e conselhos fiscais usam para auditar contas e evitar passivos.
+            </p>
+
+            <form onsubmit="submitLandingChecklistLead(event)" style="display:flex;flex-direction:column;gap:10px;">
+              <input type="text" id="lpLeadName" class="form-control" placeholder="Seu nome" required />
+              <input type="email" id="lpLeadEmail" class="form-control" placeholder="Seu melhor e-mail" required />
+              <button type="submit" class="lp-btn-emerald-lg" style="width:100%;">
+                📥 Liberar Checklist em PDF
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Seção 7: Formulário Inteligente de Proposta / Demonstração -->
+      <section id="lp-contato" class="lp-section">
+        <div class="lp-container lp-quote-wrap">
+          <div class="lp-quote-info">
+            <span class="lp-tag">Atendimento Consultivo</span>
+            <h2>Quer tirar dúvidas ou montar um plano sob medida?</h2>
+            <p>Preencha os dados da sua carteira de condomínios ao lado e nossa equipe responde direto no seu WhatsApp com a melhor condição para você começar hoje.</p>
+            <div class="lp-quote-bullets">
+              <div>✓ Implantação rápida em menos de 10 minutos</div>
+              <div>✓ Treinamento inicial para você e sua equipe</div>
+              <div>✓ Suporte direto via WhatsApp</div>
+            </div>
+          </div>
+
+          <form class="lp-quote-form" onsubmit="submitLandingQuoteForm(event)">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <div class="form-group">
+                <label class="form-label">Seu Nome</label>
+                <input type="text" id="lpQuoteName" class="form-control" placeholder="Nome completo" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label">WhatsApp</label>
+                <input type="tel" id="lpQuotePhone" class="form-control" placeholder="(00) 00000-0000" required />
+              </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <div class="form-group">
+                <label class="form-label">Cidade / Bairro</label>
+                <input type="text" id="lpQuoteCity" class="form-control" placeholder="Ex: Santa Maria - RS" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Quantos condomínios administra?</label>
+                <input type="number" id="lpQuoteCondos" class="form-control" placeholder="Ex: 4" />
+              </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <div class="form-group">
+                <label class="form-label">Total de unidades</label>
+                <input type="number" id="lpQuoteUnits" class="form-control" placeholder="Ex: 240" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Principal desafio hoje</label>
+                <select id="lpQuoteChallenge" class="form-control">
+                  <option value="Organizar vistorias e laudos">Organizar vistorias e laudos</option>
+                  <option value="Centralizar chamados de moradores">Centralizar chamados de moradores</option>
+                  <option value="Redução de custos e inadimplência">Redução de custos e inadimplência</option>
+                  <option value="Escalar carteira de condomínios">Escalar carteira de condomínios</option>
+                  <option value="Primeira plataforma profissional">Primeira plataforma profissional</option>
+                </select>
+              </div>
+            </div>
+
+            <button type="submit" class="lp-btn-emerald-lg" style="width:100%;">
+              💬 Enviar Solicitação no WhatsApp
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Rodapé -->
+      <footer class="lp-footer">
+        <div class="lp-container lp-footer-inner">
+          <div>
+            <strong>ProCondominios</strong>
+            <span>Plataforma Web de Gestão para Síndicos Profissionais</span>
+          </div>
+          <div style="display:flex;gap:16px;flex-wrap:wrap;">
+            <a href="#lp-planos" onclick="event.preventDefault(); scrollToLandingSection('lp-planos')">Planos</a>
+            <a href="javascript:void(0)" onclick="openPortalFromLanding('admin', 'login')">Acesso Síndico</a>
+            <a href="javascript:void(0)" onclick="openPortalFromLanding('resident', 'login')">Acesso Condômino</a>
+          </div>
+        </div>
+      </footer>
+
+      <!-- Botão Flutuante de WhatsApp -->
+      <a
+        href="${getWhatsAppLink(defaultWaMsg)}"
+        target="_blank"
+        rel="noopener"
+        class="lp-whatsapp-float"
+        title="Falar no WhatsApp"
+      >
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.46 0 .1 5.36.1 11.96c0 2.1.55 4.16 1.6 5.97L0 24l6.24-1.64a11.9 11.9 0 0 0 5.82 1.49h.01c6.6 0 11.96-5.36 11.96-11.96 0-3.2-1.25-6.2-3.51-8.41zm-8.46 18.35h-.01a9.9 9.9 0 0 1-5.05-1.38l-.36-.22-3.7.97.99-3.61-.24-.37a9.9 9.9 0 0 1-1.52-5.26c0-5.47 4.45-9.92 9.93-9.92 2.65 0 5.14 1.03 7.01 2.91a9.85 9.85 0 0 1 2.91 7.01c0 5.47-4.46 9.92-9.96 9.92zm5.44-7.43c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.05 1.02-1.05 2.5 0 1.47 1.07 2.9 1.22 3.1.15.2 2.11 3.22 5.11 4.52.71.31 1.27.49 1.71.63.72.23 1.37.2 1.88.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.13-.27-.2-.57-.35z"/></svg>
+        <span>Falar no WhatsApp</span>
+      </a>
+    </div>
+  `;
+}
