@@ -1,6 +1,6 @@
 {
-  "name": "CondoGest — Gestão Condominial",
-  "short_name": "CondoGest",
+  "name": "ProCondominios — Gestão Condominial",
+  "short_name": "ProCondominios",
   "description": "Tudo o que você precisa no seu condomínio, na palma da sua mão.",
   "start_url": "./index.html",
   "display": "standalone",

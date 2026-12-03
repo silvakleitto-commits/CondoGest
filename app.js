@@ -1,5 +1,5 @@
 /**
- * CondoGest - Sistema Web de Gestão Condominial
+ * ProCondominios - Sistema Web de Gestão Condominial
  * Layout de Site Normal (Sem moldura de celular), com:
  * 1) Portal de Login Inicial (Escolha Gestor ou Inquilino)
  * 2) Menu Lateral + Topo + Área de Conteúdo Responsiva
@@ -531,7 +531,7 @@ function renderAll() {
           <div class="sidebar-brand">
             <div class="sidebar-brand-logo">${Icons.buildingLogo}</div>
             <div>
-              <h2>CondoGest</h2>
+              <h2>ProCondominios</h2>
               <span>${isRes ? 'Portal do Condômino' : 'Painel da Administradora'}</span>
             </div>
           </div>
@@ -710,7 +710,7 @@ function renderWebLoginPage() {
         <div class="hero-brand">
           <div class="hero-brand-icon">${Icons.buildingLogo}</div>
           <div>
-            <h1>CondoGest</h1>
+            <h1>ProCondominios</h1>
             <p>Condomínios mais simples.</p>
           </div>
         </div>
@@ -734,7 +734,7 @@ function renderWebLoginPage() {
         </div>
 
         <div style="font-size:12.5px;color:#64748b;">
-          © CondoGest — Plataforma Web de Gestão Condominial
+          © ProCondominios — Plataforma Web de Gestão Condominial
         </div>
       </div>
 
