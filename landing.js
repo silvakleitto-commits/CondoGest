@@ -161,7 +161,7 @@ function renderLandingTourMockup() {
           <h3>Autonomia para o morador, zero ruído para você</h3>
           <p>Cada condômino acessa exclusivamente os dados da sua unidade com CPF e senha cadastrados por você ou importados em lote.</p>
           <ul class="lp-check-list">
-            <li>✓ Segunda via de boletos com linha digitável e comprovante</li>
+            <li>✓ Mural de avisos e comunicados oficiais em tempo real</li>
             <li>✓ Abertura de chamados com foto e acompanhamento de status</li>
             <li>✓ Reserva de salão de festas, churrasqueira e quadra</li>
             <li>✓ Acesso a atas, regulamento interno e comunicados oficiais</li>
@@ -170,9 +170,9 @@ function renderLandingTourMockup() {
         <div class="lp-tour-screen">
           <div class="lp-mock-bar"><span></span><span></span><span></span><small>Portal do Condômino · ProCondominios</small></div>
           <div class="lp-mock-body">
-            <div class="lp-mock-alert">⚠️ 1 boleto em aberto · Vencimento 10/12</div>
+            <div class="lp-mock-alert">📢 Novo comunicado publicado pela gestão</div>
             <div class="lp-mock-grid-3">
-              <div class="lp-mock-tile">📄 Boletos</div>
+              <div class="lp-mock-tile">📁 Documentos</div>
               <div class="lp-mock-tile">📅 Reservas</div>
               <div class="lp-mock-tile">🔧 Chamados</div>
             </div>
@@ -344,7 +344,7 @@ function renderLandingPage() {
               <div class="lp-phone-body">
                 <small style="color:#10b981;font-weight:700;">PORTAL DO MORADOR</small>
                 <strong>Olá, Condômino</strong>
-                <div class="lp-phone-btn">📄 2ª Via de Boleto</div>
+                <div class="lp-phone-btn">📁 Documentos Oficiais</div>
                 <div class="lp-phone-btn">🔧 Abrir Chamado com Foto</div>
                 <div class="lp-phone-btn">📅 Reservar Salão</div>
               </div>
@@ -383,8 +383,8 @@ function renderLandingPage() {
           <div class="lp-pillars-grid">
             <div class="lp-pillar-card">
               <div class="lp-pillar-icon blue">📊</div>
-              <h3>Prestação de Contas e Boletos</h3>
-              <p>Fim das pastas físicas confusas. Boletos, segunda via, comprovantes e documentos oficiais acessíveis 24/7 pelo celular do morador.</p>
+              <h3>Prestação de Contas e Documentos</h3>
+              <p>Fim das pastas físicas confusas. Atas, regulamentos, balancetes e documentos oficiais acessíveis 24/7 pelo celular do morador.</p>
             </div>
             <div class="lp-pillar-card">
               <div class="lp-pillar-icon green">📋</div>
@@ -453,7 +453,7 @@ function renderLandingPage() {
             <div class="lp-step-card">
               <div class="lp-step-num">Dias 61 a 90</div>
               <h3>Governança e Escala</h3>
-              <p>Acompanhe indicadores de inadimplência, resolva pendências preventivas e apresente relatórios transparentes que valorizam o seu trabalho.</p>
+              <p>Acompanhe indicadores operacionais, resolva pendências preventivas e apresente relatórios transparentes que valorizam o seu trabalho.</p>
             </div>
           </div>
         </div>
@@ -606,7 +606,7 @@ function renderLandingPage() {
                 <select id="lpQuoteChallenge" class="form-control">
                   <option value="Organizar vistorias e laudos">Organizar vistorias e laudos</option>
                   <option value="Centralizar chamados de moradores">Centralizar chamados de moradores</option>
-                  <option value="Redução de custos e inadimplência">Redução de custos e inadimplência</option>
+                  <option value="Transparência e prestação de contas">Transparência e prestação de contas</option>
                   <option value="Escalar carteira de condomínios">Escalar carteira de condomínios</option>
                   <option value="Primeira plataforma profissional">Primeira plataforma profissional</option>
                 </select>

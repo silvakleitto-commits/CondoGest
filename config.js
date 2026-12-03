@@ -36,7 +36,7 @@ window.CONDOGEST_CONFIG = {
         'Importação em lote (Excel / CSV)',
         'Relatórios de vistoria em PDF',
         'Controle de pendências integrado',
-        'Reservas de áreas comuns e boletos'
+        'Reservas de áreas comuns'
       ]
     },
     {

@@ -11,12 +11,10 @@ const AppState = {
   viewMode: 'resident', // 'resident' | 'admin'
 
   // Telas atuais
-  residentScreen: 'res-home', // 'res-home','res-boletos','res-pendencias','res-novo-chamado','res-meus-chamados','res-documentos','res-reservas'
-  adminScreen: 'adm-dashboard', // 'adm-dashboard','adm-condominios','adm-agenda','adm-vistoria','adm-pendencias','adm-chamados','adm-relatorio'
+  residentScreen: 'res-home', // 'res-home','res-novo-chamado','res-meus-chamados','res-documentos','res-reservas'
+  adminScreen: 'adm-dashboard', // 'adm-dashboard','adm-condominios','adm-condominos','adm-agenda','adm-vistoria','adm-pendencias','adm-chamados','adm-relatorio'
 
   // Abas internas
-  boletosTab: 'Todos',
-  finPendingsTab: 'Em aberto',
   myTicketsTab: 'Todos',
   docsTab: 'Todos',
   reservasTab: 'Reservas',
@@ -608,8 +606,6 @@ function renderResidentSidebarLinks() {
   const s = AppState.residentScreen;
   const items = [
     ['res-home', Icons.home, 'Página Inicial'],
-    ['res-boletos', Icons.barcode, 'Meus Boletos'],
-    ['res-pendencias', Icons.barcode, 'Pendências Financeiras'],
     ['res-novo-chamado', Icons.wrench, 'Abrir Chamado'],
     ['res-meus-chamados', Icons.clipboard, 'Meus Chamados'],
     ['res-documentos', Icons.doc, 'Documentos'],
@@ -651,9 +647,9 @@ function renderResidentMobileNav() {
   const s = AppState.residentScreen;
   return `
     <button class="mobile-nav-btn ${s === 'res-home' ? 'active' : ''}" onclick="navigateResident('res-home')">${Icons.home}<span>Início</span></button>
-    <button class="mobile-nav-btn ${s === 'res-boletos' || s === 'res-pendencias' ? 'active' : ''}" onclick="navigateResident('res-boletos')">${Icons.barcode}<span>Boletos</span></button>
+    <button class="mobile-nav-btn ${s === 'res-novo-chamado' ? 'active' : ''}" onclick="navigateResident('res-novo-chamado')">${Icons.wrench}<span>Abrir</span></button>
+    <button class="mobile-nav-btn ${s === 'res-meus-chamados' ? 'active' : ''}" onclick="navigateResident('res-meus-chamados')">${Icons.clipboard}<span>Chamados</span></button>
     <button class="mobile-nav-btn ${s === 'res-reservas' ? 'active' : ''}" onclick="navigateResident('res-reservas')">${Icons.calendar}<span>Reservas</span></button>
-    <button class="mobile-nav-btn ${s === 'res-meus-chamados' || s === 'res-novo-chamado' ? 'active' : ''}" onclick="navigateResident('res-meus-chamados')">${Icons.wrench}<span>Chamados</span></button>
     <button class="mobile-nav-btn ${s === 'res-documentos' ? 'active' : ''}" onclick="navigateResident('res-documentos')">${Icons.doc}<span>Docs</span></button>
   `;
 }
@@ -672,8 +668,6 @@ function renderAdminMobileNav() {
 function getResidentPageHeading() {
   const map = {
     'res-home': 'Área do Condômino',
-    'res-boletos': 'Meus Boletos e Faturas',
-    'res-pendencias': 'Minhas Pendências Financeiras',
     'res-novo-chamado': 'Abrir Novo Chamado',
     'res-meus-chamados': 'Meus Chamados e Solicitações',
     'res-documentos': 'Documentos do Condomínio',
@@ -720,7 +714,7 @@ function renderWebLoginPage() {
         <div class="hero-middle">
           <h2>Uma plataforma, duas experiências integradas.</h2>
           <p>
-            O Síndico cria sua conta, cadastra seus condomínios e libera o acesso dos condôminos com CPF e senha. Cada morador acompanha boletos, comunicados, reservas e chamados direto do celular.
+            O Síndico cria sua conta, cadastra seus condomínios e libera o acesso dos condôminos com CPF e senha. Cada morador acompanha documentos, comunicados, reservas e chamados direto do celular.
           </p>
 
           <div class="hero-pillars">
@@ -730,7 +724,7 @@ function renderWebLoginPage() {
             </div>
             <div class="hero-pillar-card">
               <h4>🏠 Para o Condômino</h4>
-              <p>Acesse com o CPF e senha cadastrados pelo síndico para ver boletos, reservar áreas e abrir chamados.</p>
+              <p>Acesse com o CPF e senha cadastrados pelo síndico para consultar documentos, reservar áreas e abrir chamados.</p>
             </div>
           </div>
         </div>
@@ -871,8 +865,6 @@ function renderWebLoginPage() {
 function renderResidentViewport() {
   switch (AppState.residentScreen) {
     case 'res-home': return renderResHome();
-    case 'res-boletos': return renderResBoletos();
-    case 'res-pendencias': return renderResPendencias();
     case 'res-novo-chamado': return renderResNovoChamado();
     case 'res-meus-chamados': return renderResMeusChamados();
     case 'res-documentos': return renderResDocumentos();
@@ -882,22 +874,7 @@ function renderResidentViewport() {
 }
 
 function renderResHome() {
-  const openBoletos = AppState.db.boletos.filter(b => b.status !== 'Pago');
-
   return `
-    ${openBoletos.length > 0 ? `
-      <div class="app-card clickable" style="background:linear-gradient(135deg,#eff6ff,#dbeafe);border-color:#bfdbfe;margin-bottom:22px;" onclick="navigateResident('res-pendencias')">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-          <div>
-            <span style="font-size:11.5px;font-weight:700;color:#1d4ed8;text-transform:uppercase;">Aviso Financeiro</span>
-            <h4 style="font-size:16px;font-weight:800;color:#0f172a;margin-top:2px;">Você possui ${openBoletos.length} boleto(s) em aberto</h4>
-            <p style="font-size:13px;color:#334155;">Clique aqui para visualizar o código de barras ou regularizar.</p>
-          </div>
-          <span class="status-badge overdue">Ver faturas</span>
-        </div>
-      </div>
-    ` : ''}
-
     <div class="section-header-row">
       <h3>Serviços do Condomínio</h3>
       <button class="btn-solid-sm" onclick="navigateResident('res-novo-chamado')">
@@ -906,10 +883,6 @@ function renderResHome() {
     </div>
 
     <div class="shortcut-grid">
-      <div class="shortcut-card" onclick="navigateResident('res-boletos')">
-        <div class="shortcut-icon blue">${Icons.barcode}</div>
-        <span>Boletos</span>
-      </div>
       <div class="shortcut-card" onclick="AppState.reservasTab='Reservas'; navigateResident('res-reservas')">
         <div class="shortcut-icon green">${Icons.calendar}</div>
         <span>Reservas</span>
@@ -925,10 +898,6 @@ function renderResHome() {
       <div class="shortcut-card" onclick="AppState.reservasTab='Comunicados'; navigateResident('res-reservas')">
         <div class="shortcut-icon red">${Icons.megaphone}</div>
         <span>Comunicados</span>
-      </div>
-      <div class="shortcut-card" onclick="navigateResident('res-pendencias')">
-        <div class="shortcut-icon teal">${Icons.pool}</div>
-        <span>Pendências Fin.</span>
       </div>
     </div>
 
@@ -961,154 +930,6 @@ function renderResHome() {
         `).join('')}
       </div>
     `}
-  `;
-}
-
-function renderResBoletos() {
-  const tabs = ['Todos', 'Em aberto', 'Pagos'];
-  const filtered = AppState.db.boletos.filter(b => {
-    if (AppState.boletosTab === 'Em aberto') return b.status !== 'Pago';
-    if (AppState.boletosTab === 'Pagos') return b.status === 'Pago';
-    return true;
-  });
-
-  return `
-    <div class="section-header-row">
-      <div class="filter-tabs" style="margin-bottom:0;">
-        ${tabs.map(t => `
-          <button class="filter-pill ${AppState.boletosTab === t ? 'active' : ''}" onclick="AppState.boletosTab='${t}'; renderAll();">${t}</button>
-        `).join('')}
-      </div>
-      <div style="display:flex;gap:10px;">
-        <button class="btn-outline-sm" onclick="navigateResident('res-pendencias')">Ver Pendências em Atraso</button>
-        <button class="btn-solid-sm" onclick="openNewBoletoModal()">+ Lançar Boleto</button>
-      </div>
-    </div>
-
-    ${filtered.length === 0 ? `
-      <div class="empty-state-box">
-        <div class="empty-icon">📄</div>
-        <h4>Nenhum boleto cadastrado</h4>
-        <p>Adicione uma cobrança de condomínio ou aluguel para testar a consulta e pagamento.</p>
-        <button class="btn-solid-sm" onclick="openNewBoletoModal()">+ Adicionar Boleto</button>
-      </div>
-    ` : `
-      <div class="cards-grid-list">
-        ${filtered.map(b => {
-          const isPaid = b.status === 'Pago';
-          return `
-            <div class="app-card">
-              <div class="boleto-header-row">
-                <div>
-                  <div class="boleto-month">${b.month}</div>
-                  <div class="boleto-due">Vencimento: ${b.dueDate}</div>
-                </div>
-                <span class="status-badge ${isPaid ? 'paid' : 'open'}">
-                  ${isPaid ? '✓ Pago' : '● ' + b.status}
-                </span>
-              </div>
-
-              <div class="boleto-amount-row">
-                <div class="boleto-price">${formatBRL(b.amount)}</div>
-                <button class="link-btn" onclick="openBoletoDetailModal('${b.id}')">Ver detalhes</button>
-              </div>
-
-              ${!isPaid ? `
-                <div class="boleto-actions-row">
-                  <button class="btn-outline-sm" onclick="copyBarcode('${b.barcode}')">
-                    ${Icons.copy} Copiar código
-                  </button>
-                  <button class="btn-solid-sm" onclick="openBoletoDetailModal('${b.id}')">
-                    Pagar
-                  </button>
-                </div>
-              ` : `
-                <div style="margin-top:12px;padding-top:10px;border-top:1px dashed #e2e8f0;display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#059669;">
-                  <span>Pago em ${b.paidDate}</span>
-                  <button class="link-btn" onclick="openBoletoDetailModal('${b.id}')">Ver Comprovante</button>
-                </div>
-              `}
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `}
-  `;
-}
-
-function renderResPendencias() {
-  const overdueList = AppState.db.boletos.filter(b => b.status !== 'Pago');
-  const paidList = AppState.db.boletos.filter(b => b.status === 'Pago');
-  const totalOverdue = overdueList.reduce((acc, item) => acc + Number(item.amount || 0), 0);
-  const listToRender = AppState.finPendingsTab === 'Em aberto' ? overdueList : paidList;
-
-  return `
-    <div class="overdue-alert-banner">
-      <div>
-        <div class="label">Total em aberto / atraso</div>
-        <div class="big-total">
-          <span>${formatBRL(totalOverdue)}</span>
-          ${totalOverdue > 0 ? '<span>⚠️</span>' : ''}
-        </div>
-        <div class="sub-count">
-          ${overdueList.length > 0 ? `${overdueList.length} boleto(s) pendente(s) de pagamento` : 'Nenhuma pendência financeira!'}
-        </div>
-      </div>
-
-      ${overdueList.length > 0 ? `
-        <button class="btn-primary-blue" style="width:auto;" onclick="payAllOverdueBoletos()">
-          Quitar Tudo Agora (${formatBRL(totalOverdue)})
-        </button>
-      ` : ''}
-    </div>
-
-    <div class="section-header-row">
-      <div class="filter-tabs" style="margin-bottom:0;">
-        <button class="filter-pill ${AppState.finPendingsTab === 'Em aberto' ? 'active' : ''}" onclick="AppState.finPendingsTab='Em aberto'; renderAll();">
-          Em aberto (${overdueList.length})
-        </button>
-        <button class="filter-pill ${AppState.finPendingsTab === 'Pagos' ? 'active' : ''}" onclick="AppState.finPendingsTab='Pagos'; renderAll();">
-          Pagos (${paidList.length})
-        </button>
-      </div>
-      <button class="btn-outline-sm" onclick="openNewBoletoModal()">+ Lançar Boleto</button>
-    </div>
-
-    ${listToRender.length === 0 ? `
-      <div class="empty-state-box">
-        <div class="empty-icon">✅</div>
-        <h4>Nenhum registro nesta aba</h4>
-        <p>Todas as cobranças estão em dia ou ainda não foram lançadas.</p>
-      </div>
-    ` : `
-      <div class="cards-grid-list">
-        ${listToRender.map(b => `
-          <div class="app-card clickable" onclick="openBoletoDetailModal('${b.id}')">
-            <div class="boleto-header-row">
-              <div>
-                <div class="boleto-month">${b.month}</div>
-                <div class="boleto-due">Vencimento: ${b.dueDate}</div>
-              </div>
-              <span class="status-badge ${b.status === 'Pago' ? 'paid' : 'overdue'}">
-                ${b.status === 'Pago' ? '✓ Pago' : '🔔 ' + b.status}
-              </span>
-            </div>
-            <div class="boleto-amount-row">
-              <div class="boleto-price">${formatBRL(b.amount)}</div>
-              ${Icons.chevronRight}
-            </div>
-          </div>
-        `).join('')}
-      </div>
-    `}
-
-    <div class="tip-card-green">
-      <div style="font-size:26px;">🛡️</div>
-      <div>
-        <h5>Mantenha seus pagamentos em dia</h5>
-        <p>Evite juros e multas e contribua para um condomínio melhor para todos.</p>
-      </div>
-    </div>
   `;
 }
 
@@ -1602,9 +1423,6 @@ function renderAdmDashboard() {
   const pendInspections = totalInspections - doneInspections;
 
   const activeTickets = AppState.db.tickets.filter(t => t.status !== 'Concluído').length;
-  const openBoletos = AppState.db.boletos.filter(b => b.status !== 'Pago').length;
-  const totalBoletos = AppState.db.boletos.length;
-  const defaultRate = totalBoletos > 0 ? Math.round((openBoletos / totalBoletos) * 100) + '%' : '0%';
   const activePendings = AppState.db.pendings.filter(p => p.status !== 'Resolvida').length;
 
   return `
@@ -1642,18 +1460,6 @@ function renderAdmDashboard() {
         <div class="kpi-sub">Total registrado: ${AppState.db.tickets.length}</div>
       </div>
 
-      <div class="kpi-card" onclick="openNewBoletoModal()">
-        <div class="kpi-top">📄 Boletos em Aberto</div>
-        <div class="kpi-number">${openBoletos}</div>
-        <div class="kpi-sub" style="color:#2563eb;">+ Emitir novo boleto</div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-top">📊 Inadimplência</div>
-        <div class="kpi-number">${defaultRate}</div>
-        <div class="kpi-sub">Sobre boletos lançados</div>
-      </div>
-
       <div class="kpi-card" onclick="navigateAdmin('adm-pendencias')">
         <div class="kpi-top">⚠️ Pendências</div>
         <div class="kpi-number">${activePendings}</div>
@@ -1676,7 +1482,6 @@ function renderAdmDashboard() {
       <button class="btn-outline-sm" style="padding:14px;" onclick="openNewResidentModal()">👥 + Cadastrar Condômino</button>
       <button class="btn-outline-sm" style="padding:14px;" onclick="openNewInspectionModal()">📋 + Agendar Vistoria</button>
       <button class="btn-outline-sm" style="padding:14px;" onclick="openNewPendingModal()">⚠️ + Registrar Pendência</button>
-      <button class="btn-outline-sm" style="padding:14px;" onclick="openNewBoletoModal()">📄 + Emitir Boleto</button>
       <button class="btn-outline-sm" style="padding:14px;" onclick="openNewNoticeModal()">📢 + Publicar Comunicado</button>
       <button class="btn-outline-sm" style="padding:14px;" onclick="openNewSpaceModal()">🏛️ + Cadastrar Área Comum</button>
       <button class="btn-outline-sm" style="padding:14px;" onclick="openNewDocumentModal()">📁 + Publicar Documento</button>
@@ -2728,103 +2533,6 @@ function renderModal(modalObj) {
   `;
 }
 
-function openNewBoletoModal(defaultUnit = '', defaultCpf = '', defaultCondo = '') {
-  const residents = AppState.db.residents || [];
-  AppState.activeModal = {
-    title: 'Emitir / Cadastrar Boleto',
-    html: `
-      <div class="form-group">
-        <label class="form-label">Mês de Referência / Descrição</label>
-        <input type="text" id="newBolMonth" class="form-control" placeholder="Ex: Taxa Condominial - Mês Atual" />
-      </div>
-      ${residents.length > 0 ? `
-        <div class="form-group">
-          <label class="form-label">Condômino / Unidade Cadastrada (opcional)</label>
-          <select id="newBolResidentSelect" class="form-control" onchange="const opt=this.options[this.selectedIndex]; if(opt.dataset.unit){document.getElementById('newBolUnit').value=opt.dataset.unit;}">
-            <option value="">Selecionar morador...</option>
-            ${residents.map(r => `<option value="${r.cpf}" data-unit="${r.unit}" data-condo="${r.condoName}" ${r.cpf === defaultCpf ? 'selected' : ''}>${r.fullName} — ${r.unit} (${r.condoName})</option>`).join('')}
-          </select>
-        </div>
-      ` : ''}
-      <div class="form-group">
-        <label class="form-label">Unidade</label>
-        <input type="text" id="newBolUnit" class="form-control" placeholder="Ex: Apto. 101 - Bloco A" value="${defaultUnit || AppState.db.currentUser.resident.unit || ''}" />
-      </div>
-      <div class="form-group">
-        <label class="form-label">Data de Vencimento</label>
-        <input type="text" id="newBolDue" class="form-control" placeholder="DD/MM/AAAA" value="${todayFormatted()}" />
-      </div>
-      <div class="form-group">
-        <label class="form-label">Valor (R$)</label>
-        <input type="number" step="0.01" id="newBolAmount" class="form-control" placeholder="Ex: 680.00" />
-      </div>
-      <div class="form-group">
-        <label class="form-label">Status Inicial</label>
-        <select id="newBolStatus" class="form-control">
-          <option value="Em aberto">Em aberto</option>
-          <option value="Em atraso">Em atraso</option>
-          <option value="Pago">Pago</option>
-        </select>
-      </div>
-      <input type="hidden" id="newBolCondoHidden" value="${defaultCondo}" />
-      <button class="btn-primary-blue" onclick="saveNewBoleto()">Salvar Boleto</button>
-    `
-  };
-  renderAll();
-}
-
-function saveNewBoleto() {
-  const month = document.getElementById('newBolMonth').value.trim();
-  const resSelect = document.getElementById('newBolResidentSelect');
-  const selectedOpt = resSelect ? resSelect.options[resSelect.selectedIndex] : null;
-  const residentCpf = resSelect ? resSelect.value : '';
-  const condoName = (selectedOpt && selectedOpt.dataset.condo) || document.getElementById('newBolCondoHidden')?.value || AppState.db.condos[0]?.name || '';
-  const unitInput = document.getElementById('newBolUnit').value.trim();
-  const dueDate = document.getElementById('newBolDue').value.trim() || todayFormatted();
-  const amount = parseFloat(document.getElementById('newBolAmount').value) || 0;
-  const status = document.getElementById('newBolStatus').value;
-  if (!month) {
-    showToast('Informe a referência/descrição do boleto.');
-    return;
-  }
-
-  const newBol = {
-    id: 'bol-' + Date.now(),
-    condoName,
-    residentCpf,
-    month,
-    type: 'Cobrança Condominial',
-    dueDate,
-    paidDate: status === 'Pago' ? todayFormatted() : null,
-    amount,
-    status,
-    unit: unitInput || AppState.db.currentUser.resident.unit || 'Unidade não informada',
-    barcode: '10492 58963 13000 100043 00000 037523 7 ' + Math.floor(10000000000000 + Math.random() * 89999999999999),
-    receiptId: status === 'Pago' ? 'COMP-' + Date.now() : null,
-    breakdown: [{ label: month, value: amount }]
-  };
-
-  AppState.db.boletos.unshift(newBol);
-  window.CondoData.saveDB(AppState.db);
-  syncAdminRow('boletos', {
-    id: newBol.id,
-    condo_name: newBol.condoName,
-    resident_cpf: newBol.residentCpf,
-    month: newBol.month,
-    type: newBol.type,
-    due_date: newBol.dueDate,
-    paid_date: newBol.paidDate,
-    amount: newBol.amount,
-    status: newBol.status,
-    unit: newBol.unit,
-    barcode: newBol.barcode,
-    receipt_id: newBol.receiptId,
-    breakdown: newBol.breakdown
-  });
-  closeModal();
-  showToast('Boleto cadastrado com sucesso!');
-}
-
 function openNewDocumentModal() {
   AppState.activeModal = {
     title: 'Publicar Documento',
@@ -3198,104 +2906,6 @@ function saveManualPending() {
   window.CondoData.saveDB(AppState.db);
   closeModal();
   showToast('Pendência registrada!');
-}
-
-function copyBarcode(code) {
-  if (navigator.clipboard) {
-    navigator.clipboard.writeText(code).catch(() => {});
-  }
-  showToast('Linha digitável copiada!');
-}
-
-function openBoletoDetailModal(boletoId) {
-  const b = AppState.db.boletos.find(x => x.id === boletoId);
-  if (!b) return;
-  AppState.activeModal = {
-    title: `Fatura ${b.month}`,
-    html: `
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:14px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span style="font-size:12.5px;color:#64748b;">Unidade: <strong>${b.unit}</strong></span>
-          <span class="status-badge ${b.status === 'Pago' ? 'paid' : 'overdue'}">${b.status}</span>
-        </div>
-        <div style="font-size:24px;font-weight:800;color:#0f172a;margin:6px 0;">${formatBRL(b.amount)}</div>
-        <div style="font-size:12px;color:#475569;">Vencimento: ${b.dueDate}</div>
-      </div>
-
-      <div style="margin-top:10px;background:#f1f5f9;padding:12px;border-radius:8px;font-family:monospace;font-size:12px;word-break:break-all;color:#1e293b;">
-        ${b.barcode}
-      </div>
-
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">
-        <button class="btn-outline-sm" onclick="copyBarcode('${b.barcode}')">${Icons.copy} Copiar Código</button>
-        ${b.status !== 'Pago' ? `
-          <button class="btn-solid-sm" onclick="paySingleBoleto('${b.id}')">✓ Marcar como Pago</button>
-        ` : `
-          <button class="btn-solid-sm" onclick="showToast('Comprovante ${b.receiptId} baixado!')">Baixar Recibo</button>
-        `}
-      </div>
-    `
-  };
-  renderAll();
-}
-
-async function paySingleBoleto(boletoId) {
-  const b = AppState.db.boletos.find(x => x.id === boletoId);
-  if (b) {
-    b.status = 'Pago';
-    b.paidDate = todayFormatted();
-    b.receiptId = 'COMP-' + Date.now();
-    window.CondoData.saveDB(AppState.db);
-
-    if (window.CondoCloud && window.CondoCloud.isCloudEnabled()) {
-      const resAuth = AppState.db.session.residentAuth;
-      const sb = window.CondoCloud.getSupabaseClient();
-      if (resAuth && sb) {
-        try {
-          await sb.rpc('resident_pay_boleto', {
-            p_cpf: resAuth.cpf,
-            p_password: resAuth.password,
-            p_boleto_id: b.id,
-            p_paid_date: b.paidDate,
-            p_receipt_id: b.receiptId
-          });
-        } catch (err) {
-          console.error('Erro RPC resident_pay_boleto:', err);
-        }
-      } else {
-        syncAdminRow('boletos', {
-          id: b.id,
-          condo_name: b.condoName || '',
-          resident_cpf: b.residentCpf || '',
-          month: b.month,
-          type: b.type,
-          due_date: b.dueDate,
-          paid_date: b.paidDate,
-          amount: b.amount,
-          status: b.status,
-          unit: b.unit,
-          barcode: b.barcode,
-          receipt_id: b.receiptId,
-          breakdown: b.breakdown || []
-        });
-      }
-    }
-  }
-  closeModal();
-  showToast('Boleto quitado com sucesso!');
-}
-
-function payAllOverdueBoletos() {
-  AppState.db.boletos.forEach(b => {
-    if (b.status !== 'Pago') {
-      b.status = 'Pago';
-      b.paidDate = todayFormatted();
-      b.receiptId = 'COMP-PIX-' + Date.now();
-    }
-  });
-  window.CondoData.saveDB(AppState.db);
-  showToast('Todas as faturas pendentes foram marcadas como pagas!');
-  renderAll();
 }
 
 function openTicketPhotoZoomModal(side, ticketId, idx) {
@@ -3776,10 +3386,7 @@ function openResidentDetailModal(resId) {
         <div style="background:#f8fafc;padding:10px;border-radius:8px;">🪪 CPF (Login): <strong>${r.cpf}</strong></div>
         ${r.email ? `<div style="background:#f8fafc;padding:10px;border-radius:8px;">✉️ E-mail: <strong>${r.email}</strong></div>` : ''}
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        <button class="btn-outline-sm" onclick="closeModal(); openNewBoletoModal('${r.unit}', '${r.cpf}', '${r.condoName}');">📄 Lançar Boleto</button>
-        <button class="btn-solid-sm" style="background:#dc2626;" onclick="deleteResident('${r.id}')">Excluir Morador</button>
-      </div>
+      <button class="btn-solid-sm" style="background:#dc2626;width:100%;" onclick="deleteResident('${r.id}')">Excluir Morador</button>
     `
   };
   renderAll();
