@@ -103,28 +103,40 @@ function handleUnifiedLoginSubmit(e) {
   e.preventDefault();
   const role = AppState.db.session.loginChoiceRole || 'resident';
   const cpfInput = document.getElementById('loginCpfInput');
-  const cpf = (cpfInput ? cpfInput.value.trim() : '') || '348.921.650-00';
+  const cpf = cpfInput ? cpfInput.value.trim() : '';
+  if (!cpf) {
+    showToast('Informe seu CPF para entrar.');
+    return;
+  }
+
+  const todayLabel = new Date().toLocaleDateString('pt-BR', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric'
+  });
 
   if (role === 'resident') {
+    const existingRes = AppState.db.currentUser.resident || {};
     AppState.db.currentUser.resident = {
-      name: 'Eduardo',
-      fullName: `Eduardo Cardoso (${cpf})`,
+      name: 'Condômino',
+      fullName: `Condômino (${cpf})`,
       cpf,
-      email: 'eduardo@email.com',
-      unit: 'Apto. 101 - Torre A',
-      condoId: 'condo-1',
-      condoName: AppState.db.condos[0]?.name || 'Ed. Solar das Flores'
+      email: existingRes.email || '',
+      unit: existingRes.unit || '',
+      condoId: existingRes.condoId || AppState.db.condos[0]?.id || null,
+      condoName: existingRes.condoName || AppState.db.condos[0]?.name || ''
     };
     AppState.viewMode = 'resident';
     AppState.residentScreen = 'res-home';
   } else {
     AppState.db.currentUser.admin = {
-      name: 'Eduardo',
-      fullName: `Eduardo Cardoso (${cpf})`,
+      name: 'Gestor',
+      fullName: `Gestor (${cpf})`,
       cpf,
       role: 'Gestor / Administradora',
-      email: 'admin@condogest.com.br',
-      dateLabel: new Date().toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'long', year: 'numeric' })
+      email: '',
+      dateLabel: todayLabel
     };
     AppState.viewMode = 'admin';
     AppState.adminScreen = 'adm-dashboard';
@@ -168,17 +180,26 @@ function navigateAdmin(screen) {
   renderAll();
 }
 
-function resetDemoData() {
-  if (!confirm('Deseja restaurar todos os dados iniciais de demonstração do sistema?')) {
+function clearAllData() {
+  if (!confirm('Deseja apagar todos os registros cadastrados e zerar o sistema?')) {
     return;
   }
   const currentRole = AppState.viewMode;
+  const savedUser = JSON.parse(JSON.stringify(AppState.db.currentUser));
   AppState.db = window.CondoData.resetDB();
+  AppState.db.currentUser = savedUser;
+  AppState.db.currentUser.resident.condoId = null;
+  AppState.db.currentUser.resident.condoName = '';
   AppState.db.session.isLoggedIn = true;
   AppState.db.session.activeRole = currentRole;
   window.CondoData.saveDB(AppState.db);
+
+  AppState.activeInspectionId = null;
+  AppState.draftPhotos = [];
+  AppState.condosSearch = '';
+  AppState.admTicketsSearch = '';
   AppState.activeModal = null;
-  showToast('Dados iniciais de demonstração restaurados!');
+  showToast('Todos os dados foram limpos!');
   renderAll();
 }
 
@@ -187,6 +208,13 @@ function resetDemoData() {
    ========================================================================== */
 function renderAll() {
   const root = document.getElementById('appRoot');
+  const activeEl = document.activeElement;
+  const preserveFocusId = activeEl && activeEl.id && (activeEl.id === 'condosSearchInput' || activeEl.id === 'admTicketsSearchInput')
+    ? activeEl.id
+    : null;
+  const selectionStart = preserveFocusId ? activeEl.selectionStart : null;
+  const selectionEnd = preserveFocusId ? activeEl.selectionEnd : null;
+
   const isLoggedIn = AppState.db.session && AppState.db.session.isLoggedIn;
 
   // 1) Se não estiver logado -> Mostra a Página de Login Web em Tela Cheia
@@ -198,6 +226,9 @@ function renderAll() {
   // 2) Se estiver logado -> Mostra o Sistema Web Normal (Sidebar + Header + Conteúdo)
   const isRes = AppState.viewMode === 'resident';
   const currentUser = isRes ? AppState.db.currentUser.resident : AppState.db.currentUser.admin;
+  const residentSubtitle = [currentUser.unit, currentUser.condoName || AppState.db.condos[0]?.name]
+    .filter(Boolean)
+    .join(' · ') || 'Portal do Condômino';
 
   root.innerHTML = `
     <div class="web-app-layout">
@@ -220,11 +251,11 @@ function renderAll() {
         <div class="sidebar-footer">
           <div class="sidebar-user-box">
             <strong>${currentUser.fullName || currentUser.name || 'Usuário'}</strong>
-            <span>${isRes ? `${currentUser.unit} · ${currentUser.condoName}` : currentUser.role}</span>
+            <span>${isRes ? residentSubtitle : currentUser.role}</span>
           </div>
 
-          <button class="sidebar-link" onclick="resetDemoData()" style="color:#93c5fd;">
-            🔄 Restaurar Dados Iniciais
+          <button class="sidebar-link" onclick="clearAllData()" style="color:#fca5a5;">
+            🗑️ Limpar Todos os Dados
           </button>
 
           <button class="sidebar-link" onclick="logoutSession()">
@@ -273,6 +304,16 @@ function renderAll() {
 
     ${AppState.activeModal ? renderModal(AppState.activeModal) : ''}
   `;
+
+  if (preserveFocusId) {
+    const input = document.getElementById(preserveFocusId);
+    if (input) {
+      input.focus();
+      if (selectionStart !== null && selectionEnd !== null) {
+        input.setSelectionRange(selectionStart, selectionEnd);
+      }
+    }
+  }
 }
 
 function renderResidentSidebarLinks() {
@@ -705,9 +746,31 @@ function renderResPendencias() {
 }
 
 function renderResNovoChamado() {
+  const user = AppState.db.currentUser.resident || {};
+  const hasCondos = AppState.db.condos.length > 0;
+  const selectedCondo = user.condoName || AppState.db.condos[0]?.name || '';
+
   return `
     <div class="form-card-container">
       <form onsubmit="submitNewResidentTicket(event)">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="form-group">
+            <label class="form-label">Condomínio</label>
+            ${hasCondos ? `
+              <select id="newTicketCondo" class="form-control">
+                ${AppState.db.condos.map(c => `<option value="${c.name}" ${c.name === selectedCondo ? 'selected' : ''}>${c.name}</option>`).join('')}
+              </select>
+            ` : `
+              <input type="text" id="newTicketCondo" class="form-control" placeholder="Nome do condomínio" value="${selectedCondo}" />
+            `}
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Unidade / Local</label>
+            <input type="text" id="newTicketUnit" class="form-control" placeholder="Ex: Apto. 101 - Bloco A" value="${user.unit || ''}" />
+          </div>
+        </div>
+
         <div class="form-group">
           <label class="form-label">Categoria da Solicitação</label>
           <select id="newTicketCategory" class="form-control" required>
@@ -779,15 +842,23 @@ function removeDraftPhoto(idx) {
 
 function submitNewResidentTicket(e) {
   e.preventDefault();
+  const condoEl = document.getElementById('newTicketCondo');
+  const unitEl = document.getElementById('newTicketUnit');
   const category = document.getElementById('newTicketCategory').value;
   const title = document.getElementById('newTicketTitle').value.trim();
   const description = document.getElementById('newTicketDesc').value.trim();
   if (!title) return;
 
+  const user = AppState.db.currentUser.resident;
+  const condoName = (condoEl ? condoEl.value.trim() : '') || user.condoName || AppState.db.condos[0]?.name || 'Condomínio';
+  const unit = (unitEl ? unitEl.value.trim() : '') || user.unit || 'Unidade não informada';
+
+  if (unitEl && unitEl.value.trim()) user.unit = unitEl.value.trim();
+  if (condoEl && condoEl.value.trim()) user.condoName = condoEl.value.trim();
+
   const num = 1000 + AppState.db.tickets.length + 1;
   const newTicketId = `#CH-${num}`;
   const newPendingId = `pend-${Date.now()}`;
-  const user = AppState.db.currentUser.resident;
   const today = todayFormatted();
 
   const newTicket = {
@@ -799,9 +870,9 @@ function submitNewResidentTicket(e) {
     shortDate: today.slice(0, 5),
     status: 'Aberto',
     priority: category === 'Elevadores' || category === 'Hidráulica / Infiltração' ? 'Alta' : 'Média',
-    condoName: user.condoName || 'Meu Condomínio',
-    unit: user.unit || 'Unidade 101',
-    author: user.fullName || 'Morador',
+    condoName,
+    unit,
+    author: user.fullName || 'Condômino',
     visibleToResident: true,
     linkedPendingId: newPendingId,
     photos: [...AppState.draftPhotos],
@@ -814,7 +885,7 @@ function submitNewResidentTicket(e) {
     id: newPendingId,
     title,
     subtitle: description.slice(0, 70),
-    condoName: user.condoName || 'Meu Condomínio',
+    condoName,
     date: today.slice(0, 5),
     priority: newTicket.priority === 'Alta' ? 'Urgente' : 'Média',
     status: 'Em análise',
@@ -1125,6 +1196,7 @@ function renderAdmCondominios() {
     <div class="section-header-row">
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;flex:1;">
         <input
+          id="condosSearchInput"
           type="text"
           class="form-control"
           style="max-width:340px;"
@@ -1457,6 +1529,7 @@ function renderAdmChamados() {
     <div class="section-header-row">
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;flex:1;">
         <input
+          id="admTicketsSearchInput"
           type="text"
           class="form-control"
           style="max-width:320px;"
@@ -1625,11 +1698,15 @@ function openNewBoletoModal() {
     html: `
       <div class="form-group">
         <label class="form-label">Mês de Referência / Descrição</label>
-        <input type="text" id="newBolMonth" class="form-control" placeholder="Ex: Novembro/2026 - Taxa Condominial" />
+        <input type="text" id="newBolMonth" class="form-control" placeholder="Ex: Taxa Condominial - Mês Atual" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Unidade</label>
+        <input type="text" id="newBolUnit" class="form-control" placeholder="Ex: Apto. 101 - Bloco A" value="${AppState.db.currentUser.resident.unit || ''}" />
       </div>
       <div class="form-group">
         <label class="form-label">Data de Vencimento</label>
-        <input type="text" id="newBolDue" class="form-control" placeholder="Ex: 10/11/2026" value="10/11/2026" />
+        <input type="text" id="newBolDue" class="form-control" placeholder="DD/MM/AAAA" value="${todayFormatted()}" />
       </div>
       <div class="form-group">
         <label class="form-label">Valor (R$)</label>
@@ -1651,10 +1728,18 @@ function openNewBoletoModal() {
 
 function saveNewBoleto() {
   const month = document.getElementById('newBolMonth').value.trim();
+  const unitInput = document.getElementById('newBolUnit').value.trim();
   const dueDate = document.getElementById('newBolDue').value.trim() || todayFormatted();
   const amount = parseFloat(document.getElementById('newBolAmount').value) || 0;
   const status = document.getElementById('newBolStatus').value;
-  if (!month) return;
+  if (!month) {
+    showToast('Informe a referência/descrição do boleto.');
+    return;
+  }
+
+  if (unitInput && !AppState.db.currentUser.resident.unit) {
+    AppState.db.currentUser.resident.unit = unitInput;
+  }
 
   AppState.db.boletos.unshift({
     id: 'bol-' + Date.now(),
@@ -1664,9 +1749,9 @@ function saveNewBoleto() {
     paidDate: status === 'Pago' ? todayFormatted() : null,
     amount,
     status,
-    unit: AppState.db.currentUser.resident.unit || 'Unidade 101',
+    unit: unitInput || AppState.db.currentUser.resident.unit || 'Unidade não informada',
     barcode: '10492 58963 13000 100043 00000 037523 7 ' + Math.floor(10000000000000 + Math.random() * 89999999999999),
-    receiptId: 'COMP-' + Date.now(),
+    receiptId: status === 'Pago' ? 'COMP-' + Date.now() : null,
     breakdown: [{ label: month, value: amount }]
   });
   window.CondoData.saveDB(AppState.db);
@@ -1703,7 +1788,10 @@ function saveNewDocument() {
   const title = document.getElementById('newDocTitle').value.trim();
   const category = document.getElementById('newDocCat').value;
   const summary = document.getElementById('newDocSummary').value.trim() || 'Documento oficial do condomínio.';
-  if (!title) return;
+  if (!title) {
+    showToast('Informe o título do documento.');
+    return;
+  }
 
   AppState.db.documents.unshift({
     id: 'doc-' + Date.now(),
@@ -1744,7 +1832,10 @@ function saveNewSpace() {
   const name = document.getElementById('newSpName').value.trim();
   const subtitle = document.getElementById('newSpSub').value.trim() || 'Área comum do condomínio';
   const fee = document.getElementById('newSpFee').value.trim() || 'Gratuito';
-  if (!name) return;
+  if (!name) {
+    showToast('Informe o nome do espaço.');
+    return;
+  }
 
   AppState.db.spaces.push({
     id: 'sp-' + Date.now(),
@@ -1785,7 +1876,10 @@ function saveNewNotice() {
   const title = document.getElementById('newNotTitle').value.trim();
   const category = document.getElementById('newNotCat').value.trim() || 'Aviso';
   const content = document.getElementById('newNotContent').value.trim();
-  if (!title) return;
+  if (!title) {
+    showToast('Informe o título do comunicado.');
+    return;
+  }
 
   AppState.db.notices.unshift({
     id: 'not-' + Date.now(),
@@ -1821,7 +1915,10 @@ function saveNewChecklistItem(insId) {
   const ins = AppState.db.inspections.find(i => i.id === insId);
   const name = document.getElementById('newChkName').value.trim();
   const note = document.getElementById('newChkNote').value.trim();
-  if (!ins || !name) return;
+  if (!ins || !name) {
+    showToast('Informe o nome do item do checklist.');
+    return;
+  }
 
   ins.checklist.push({
     id: 'chk-' + Date.now(),
@@ -1881,6 +1978,7 @@ function saveVistoriaPhoto(insId) {
 }
 
 function openNewPendingModal(defaultCondo = '') {
+  const hasCondos = AppState.db.condos.length > 0;
   AppState.activeModal = {
     title: 'Registrar Nova Pendência',
     html: `
@@ -1894,7 +1992,13 @@ function openNewPendingModal(defaultCondo = '') {
       </div>
       <div class="form-group">
         <label class="form-label">Condomínio</label>
-        <input type="text" id="pendCondoInput" class="form-control" value="${defaultCondo || AppState.db.condos[0]?.name || ''}" placeholder="Nome do condomínio" />
+        ${hasCondos ? `
+          <select id="pendCondoInput" class="form-control">
+            ${AppState.db.condos.map(c => `<option value="${c.name}" ${c.name === defaultCondo ? 'selected' : ''}>${c.name}</option>`).join('')}
+          </select>
+        ` : `
+          <input type="text" id="pendCondoInput" class="form-control" value="${defaultCondo}" placeholder="Nome do condomínio" />
+        `}
       </div>
       <div class="form-group">
         <label class="form-label">Prioridade</label>
@@ -1915,7 +2019,10 @@ function saveManualPending() {
   const subtitle = document.getElementById('pendSubInput').value.trim() || 'Aguardando manutenção';
   const condoName = document.getElementById('pendCondoInput').value.trim() || 'Condomínio';
   const priority = document.getElementById('pendPrioInput').value;
-  if (!title) return;
+  if (!title) {
+    showToast('Informe o título da pendência.');
+    return;
+  }
 
   AppState.db.pendings.unshift({
     id: 'pend-' + Date.now(),
@@ -2130,6 +2237,7 @@ function openNoticeModal(noticeId) {
 function openSpaceReserveModal(spaceId) {
   const sp = AppState.db.spaces.find(x => x.id === spaceId);
   if (!sp) return;
+  const user = AppState.db.currentUser.resident || {};
   AppState.activeModal = {
     title: `Reservar ${sp.name}`,
     html: `
@@ -2137,6 +2245,10 @@ function openSpaceReserveModal(spaceId) {
       <div class="form-group">
         <label class="form-label">Escolha a Data da Reserva</label>
         <input type="date" id="reserveDateInput" class="form-control" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Unidade</label>
+        <input type="text" id="reserveUnitInput" class="form-control" placeholder="Ex: Apto. 101 - Bloco A" value="${user.unit || ''}" />
       </div>
       <div style="margin-bottom:14px;font-size:12px;color:#64748b;">
         <strong>Reservas agendadas (${sp.reservations.length}):</strong>
@@ -2153,15 +2265,21 @@ function openSpaceReserveModal(spaceId) {
 function confirmSpaceReservation(spaceId) {
   const sp = AppState.db.spaces.find(x => x.id === spaceId);
   const dateInput = document.getElementById('reserveDateInput');
+  const unitInput = document.getElementById('reserveUnitInput');
   const rawDate = dateInput && dateInput.value ? dateInput.value : todayFormatted();
   const formatted = rawDate.includes('-') ? rawDate.split('-').reverse().join('/') : rawDate;
   const user = AppState.db.currentUser.resident;
+  const unitVal = (unitInput ? unitInput.value.trim() : '') || user.unit || 'Unidade não informada';
+
+  if (unitInput && unitInput.value.trim() && !user.unit) {
+    user.unit = unitInput.value.trim();
+  }
 
   if (sp) {
     sp.reservations.push({
       date: formatted,
-      unit: user.unit || 'Unidade 101',
-      resident: user.fullName || 'Morador'
+      unit: unitVal,
+      resident: user.fullName || 'Condômino'
     });
     window.CondoData.saveDB(AppState.db);
   }
@@ -2228,7 +2346,10 @@ function saveNewCondo() {
   const city = document.getElementById('newCondoCity').value.trim() || 'Não informado';
   const units = parseInt(document.getElementById('newCondoUnits').value, 10) || 0;
   const syndic = document.getElementById('newCondoSyndic').value.trim() || 'Administração';
-  if (!name) return;
+  if (!name) {
+    showToast('Informe o nome do condomínio.');
+    return;
+  }
 
   AppState.db.condos.unshift({
     id: 'condo-' + Date.now(),
@@ -2311,12 +2432,19 @@ function saveNewInspection() {
 }
 
 function openAdminNewTicketModal() {
+  const hasCondos = AppState.db.condos.length > 0;
   AppState.activeModal = {
     title: 'Abrir Chamado',
     html: `
       <div class="form-group">
         <label class="form-label">Condomínio</label>
-        <input type="text" id="admTicketCondo" class="form-control" placeholder="Nome do condomínio" value="${AppState.db.condos[0]?.name || ''}" />
+        ${hasCondos ? `
+          <select id="admTicketCondo" class="form-control">
+            ${AppState.db.condos.map(c => `<option value="${c.name}">${c.name}</option>`).join('')}
+          </select>
+        ` : `
+          <input type="text" id="admTicketCondo" class="form-control" placeholder="Nome do condomínio" value="" />
+        `}
       </div>
       <div class="form-group">
         <label class="form-label">Título da Solicitação / Manutenção</label>
@@ -2345,7 +2473,10 @@ function saveAdminNewTicket() {
   const title = document.getElementById('admTicketTitle').value.trim();
   const description = document.getElementById('admTicketDesc').value.trim() || title;
   const priority = document.getElementById('admTicketPrio').value;
-  if (!title) return;
+  if (!title) {
+    showToast('Informe o título do chamado.');
+    return;
+  }
 
   const today = todayFormatted();
   const id = `#CH-${1000 + AppState.db.tickets.length + 1}`;
