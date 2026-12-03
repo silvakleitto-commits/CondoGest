@@ -942,22 +942,10 @@ function escapeAttr(val) {
 function renderResNovoChamado() {
   const user = AppState.db.currentUser.resident || {};
   const draft = AppState.draftTicket || {};
-  const hasCondos = AppState.db.condos.length > 0;
-  const selectedCondo = draft.condo || user.condoName || AppState.db.condos[0]?.name || '';
-  const unitValue = draft.unit !== undefined ? draft.unit : (user.unit || '');
-  const selectedCategory = draft.category || '';
+  const condoName = user.condoName || AppState.db.condos.find(c => c.id === user.condoId)?.name || AppState.db.condos[0]?.name || 'Condomínio não informado';
+  const unitValue = user.unit || 'Unidade não informada';
   const titleValue = draft.title || '';
   const descValue = draft.desc || '';
-
-  const categories = [
-    'Hidráulica / Infiltração',
-    'Elevadores',
-    'Iluminação / Elétrica',
-    'Segurança / Portaria',
-    'Limpeza e Conservação',
-    'Barulho / Convivência',
-    'Outros'
-  ];
 
   return `
     <div class="form-card-container">
@@ -965,37 +953,13 @@ function renderResNovoChamado() {
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
           <div class="form-group">
             <label class="form-label">Condomínio</label>
-            ${hasCondos ? `
-              <select id="newTicketCondo" class="form-control" onchange="updateTicketDraftField('condo', this.value)">
-                ${AppState.db.condos.map(c => `<option value="${escapeAttr(c.name)}" ${c.name === selectedCondo ? 'selected' : ''}>${c.name}</option>`).join('')}
-              </select>
-            ` : `
-              <input type="text" id="newTicketCondo" class="form-control" placeholder="Nome do condomínio" value="${escapeAttr(selectedCondo)}" oninput="updateTicketDraftField('condo', this.value)" />
-            `}
+            <input type="text" id="newTicketCondo" class="form-control" value="${escapeAttr(condoName)}" readonly style="background:#f1f5f9;color:#475569;cursor:not-allowed;" />
           </div>
 
           <div class="form-group">
             <label class="form-label">Unidade / Local</label>
-            <input type="text" id="newTicketUnit" class="form-control" placeholder="Ex: Apto. 101 - Bloco A" value="${escapeAttr(unitValue)}" oninput="updateTicketDraftField('unit', this.value)" />
+            <input type="text" id="newTicketUnit" class="form-control" value="${escapeAttr(unitValue)}" readonly style="background:#f1f5f9;color:#475569;cursor:not-allowed;" />
           </div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label">Categoria da Solicitação</label>
-          <select id="newTicketCategory" class="form-control" required onchange="updateTicketDraftField('category', this.value)">
-            <option value="">Selecione uma categoria</option>
-            ${categories.map(cat => `<option value="${cat}" ${cat === selectedCategory ? 'selected' : ''}>${cat}</option>`).join('')}
-          </select>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label">Título do Problema</label>
-          <input type="text" id="newTicketTitle" class="form-control" placeholder="Ex: Vazamento na garagem" value="${escapeAttr(titleValue)}" oninput="updateTicketDraftField('title', this.value)" required />
-        </div>
-
-        <div class="form-group">
-          <label class="form-label">Descrição Detalhada</label>
-          <textarea id="newTicketDesc" class="form-control" placeholder="Descreva o problema e a localização exata..." oninput="updateTicketDraftField('desc', this.value)" required>${descValue}</textarea>
         </div>
 
         <div class="form-group">
@@ -1018,6 +982,16 @@ function renderResNovoChamado() {
           ` : ''}
         </div>
 
+        <div class="form-group">
+          <label class="form-label">Título do Problema</label>
+          <input type="text" id="newTicketTitle" class="form-control" placeholder="Ex: Vazamento na garagem" value="${escapeAttr(titleValue)}" oninput="updateTicketDraftField('title', this.value)" required />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Descrição Detalhada</label>
+          <textarea id="newTicketDesc" class="form-control" placeholder="Descreva o problema e a localização exata..." oninput="updateTicketDraftField('desc', this.value)" required>${descValue}</textarea>
+        </div>
+
         <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;margin-bottom:18px;font-size:12.5px;color:#1e40af;">
           <strong>🔄 Integração Automática:</strong> Ao registrar este chamado, uma Pendência é criada automaticamente para o Gestor acompanhar até a conclusão.
         </div>
@@ -1032,9 +1006,6 @@ function renderResNovoChamado() {
 
 function snapshotTicketDraft() {
   AppState.draftTicket = {
-    condo: document.getElementById('newTicketCondo')?.value || AppState.draftTicket?.condo || '',
-    unit: document.getElementById('newTicketUnit')?.value ?? AppState.draftTicket?.unit ?? '',
-    category: document.getElementById('newTicketCategory')?.value || AppState.draftTicket?.category || '',
     title: document.getElementById('newTicketTitle')?.value || AppState.draftTicket?.title || '',
     desc: document.getElementById('newTicketDesc')?.value || AppState.draftTicket?.desc || ''
   };
@@ -1083,9 +1054,6 @@ function removeDraftPhoto(idx) {
 
 async function submitNewResidentTicket(e) {
   e.preventDefault();
-  const condoEl = document.getElementById('newTicketCondo');
-  const unitEl = document.getElementById('newTicketUnit');
-  const category = document.getElementById('newTicketCategory')?.value || '';
   const title = document.getElementById('newTicketTitle')?.value.trim() || '';
   const description = document.getElementById('newTicketDesc')?.value.trim() || '';
   if (!title) {
@@ -1093,12 +1061,9 @@ async function submitNewResidentTicket(e) {
     return;
   }
 
-  const user = AppState.db.currentUser.resident;
-  const condoName = (condoEl ? condoEl.value.trim() : '') || user.condoName || AppState.db.condos[0]?.name || 'Condomínio';
-  const unit = (unitEl ? unitEl.value.trim() : '') || user.unit || 'Unidade não informada';
-
-  if (unitEl && unitEl.value.trim()) user.unit = unitEl.value.trim();
-  if (condoEl && condoEl.value.trim()) user.condoName = condoEl.value.trim();
+  const user = AppState.db.currentUser.resident || {};
+  const condoName = user.condoName || AppState.db.condos.find(c => c.id === user.condoId)?.name || AppState.db.condos[0]?.name || 'Condomínio';
+  const unit = user.unit || 'Unidade não informada';
 
   const num = 1000 + AppState.db.tickets.length + 1;
   const newTicketId = `#CH-${num}`;
@@ -1108,12 +1073,12 @@ async function submitNewResidentTicket(e) {
   const newTicket = {
     id: newTicketId,
     title,
-    category: category || 'Manutenção Geral',
+    category: 'Geral',
     description,
     date: today,
     shortDate: today.slice(0, 5),
     status: 'Aberto',
-    priority: category === 'Elevadores' || category === 'Hidráulica / Infiltração' ? 'Alta' : 'Média',
+    priority: 'Média',
     condoName,
     unit,
     author: user.fullName || 'Condômino',
