@@ -229,6 +229,57 @@ async function handleUnifiedLoginSubmit(e) {
   const role = AppState.db.session.loginChoiceRole || 'resident';
   const cloudOn = window.CondoCloud && window.CondoCloud.isCloudEnabled();
 
+  if (role === 'inspector') {
+    const rawCpf = document.getElementById('loginCpfInput')?.value.trim() || '';
+    const cleanCpf = rawCpf.replace(/\D/g, '');
+    const password = document.getElementById('loginPassInput')?.value || '';
+    if (cleanCpf.length !== 11 || !password) {
+      showToast('Informe um CPF válido (11 dígitos) e a senha.');
+      return;
+    }
+
+    const member = (AppState.db.teamMembers || []).find(m =>
+      String(m.cpf || '').replace(/\D/g, '') === cleanCpf && m.password === password
+    );
+    if (!member) {
+      showToast('CPF ou senha do vistoriador incorretos.');
+      return;
+    }
+    if (member.active === false) {
+      showToast('Seu acesso foi desativado pelo Gestor.');
+      return;
+    }
+
+    AppState.db.currentUser.admin = {
+      id: member.id,
+      name: (member.name || 'Vistoriador').split(' ')[0],
+      fullName: member.name || 'Vistoriador',
+      cpf: member.cpf || cleanCpf,
+      role: 'Vistoriador',
+      isInspector: true,
+      allowedCondos: Array.isArray(member.condos) ? member.condos : [],
+      permissions: member.permissions || {
+        dashboard: true,
+        agenda: true,
+        vistoria: true,
+        pendencias: true,
+        chamados: true,
+        relatorio: true
+      },
+      dateLabel: getTodayLabel()
+    };
+    AppState.db.session.isLoggedIn = true;
+    AppState.db.session.activeRole = 'admin';
+    AppState.db.session.residentAuth = null;
+    AppState.viewMode = 'admin';
+    AppState.adminScreen = getFirstAllowedAdminScreen();
+    window.CondoData.saveDB(AppState.db);
+
+    showToast(`Bem-vindo, ${AppState.db.currentUser.admin.name}!`);
+    renderAll();
+    return;
+  }
+
   if (role === 'admin') {
     const email = document.getElementById('loginEmailInput')?.value.trim().toLowerCase() || '';
     const password = document.getElementById('loginPassInput')?.value || '';
@@ -641,20 +692,60 @@ function renderResidentSidebarLinks() {
   `;
 }
 
+function isInspectorUser() {
+  return Boolean(AppState.db.currentUser?.admin?.isInspector);
+}
+
+function hasAdminPermission(permKey) {
+  if (!isInspectorUser()) return true;
+  if (['condominios', 'condominos', 'equipe', 'documentos', 'comunicados', 'espacos'].includes(permKey)) {
+    return false;
+  }
+  const perms = AppState.db.currentUser?.admin?.permissions || {};
+  return perms[permKey] !== false;
+}
+
+function getFirstAllowedAdminScreen() {
+  if (!isInspectorUser()) return 'adm-dashboard';
+  const order = [
+    ['dashboard', 'adm-dashboard'],
+    ['agenda', 'adm-agenda'],
+    ['vistoria', 'adm-vistoria'],
+    ['pendencias', 'adm-pendencias'],
+    ['chamados', 'adm-chamados'],
+    ['relatorio', 'adm-relatorio']
+  ];
+  const found = order.find(([p]) => hasAdminPermission(p));
+  return found ? found[1] : 'adm-dashboard';
+}
+
+function filterByInspectorCondos(list, condoField = 'condoName') {
+  const arr = Array.isArray(list) ? list : [];
+  if (!isInspectorUser()) return arr;
+  const allowed = AppState.db.currentUser?.admin?.allowedCondos || [];
+  if (allowed.includes('Todos')) return arr;
+  const allowedLower = allowed.map(c => String(c || '').trim().toLowerCase()).filter(Boolean);
+  if (allowedLower.length === 0) return [];
+  return arr.filter(item => allowedLower.includes(String(item?.[condoField] || '').trim().toLowerCase()));
+}
+
 function renderAdminSidebarLinks() {
   const s = AppState.adminScreen;
-  const items = [
-    ['adm-dashboard', Icons.home, 'Dashboard Geral'],
-    ['adm-condominios', Icons.building, 'Condomínios'],
-    ['adm-condominos', Icons.users, 'Condôminos'],
-    ['adm-agenda', Icons.calendar, 'Agenda de Vistorias'],
-    ['adm-vistoria', Icons.clipboard, 'Executar Vistoria'],
-    ['adm-pendencias', Icons.wrench, 'Pendências'],
-    ['adm-chamados', Icons.megaphone, 'Chamados de Moradores'],
-    ['adm-relatorio', Icons.doc, 'Relatórios em PDF']
+  const isInsp = isInspectorUser();
+  const allItems = [
+    ['adm-dashboard', Icons.home, 'Dashboard Geral', 'dashboard'],
+    ['adm-condominios', Icons.building, 'Condomínios', 'condominios'],
+    ['adm-condominos', Icons.users, 'Condôminos', 'condominos'],
+    ['adm-equipe', Icons.users, 'Equipe / Vistoriadores', 'equipe'],
+    ['adm-agenda', Icons.calendar, 'Agenda de Vistorias', 'agenda'],
+    ['adm-vistoria', Icons.clipboard, 'Executar Vistoria', 'vistoria'],
+    ['adm-pendencias', Icons.wrench, 'Pendências', 'pendencias'],
+    ['adm-chamados', Icons.megaphone, 'Chamados de Moradores', 'chamados'],
+    ['adm-relatorio', Icons.doc, 'Relatórios em PDF', 'relatorio']
   ];
+  const items = allItems.filter(([, , , perm]) => hasAdminPermission(perm));
   return `
-    <div class="sidebar-section-label">Menu da Gestão</div>
+    <div class="sidebar-section-label">${isInsp ? 'Menu do Vistoriador' : 'Menu da Gestão'}</div>
     ${items.map(([id, icon, label]) => `
       <button class="sidebar-link ${s === id ? 'active' : ''}" onclick="navigateAdmin('${id}')">
         ${icon} <span>${label}</span>
@@ -677,6 +768,15 @@ function renderResidentMobileNav() {
 
 function renderAdminMobileNav() {
   const s = AppState.adminScreen;
+  if (isInspectorUser()) {
+    return `
+      ${hasAdminPermission('dashboard') ? `<button class="mobile-nav-btn ${s === 'adm-dashboard' ? 'active' : ''}" onclick="navigateAdmin('adm-dashboard')">${Icons.home}<span>Painel</span></button>` : ''}
+      ${hasAdminPermission('agenda') ? `<button class="mobile-nav-btn ${s === 'adm-agenda' ? 'active' : ''}" onclick="navigateAdmin('adm-agenda')">${Icons.calendar}<span>Agenda</span></button>` : ''}
+      ${hasAdminPermission('vistoria') ? `<button class="mobile-nav-btn ${s === 'adm-vistoria' ? 'active' : ''}" onclick="navigateAdmin('adm-vistoria')">${Icons.clipboard}<span>Vistoria</span></button>` : ''}
+      ${hasAdminPermission('pendencias') ? `<button class="mobile-nav-btn ${s === 'adm-pendencias' ? 'active' : ''}" onclick="navigateAdmin('adm-pendencias')">${Icons.wrench}<span>Pendências</span></button>` : ''}
+      ${hasAdminPermission('chamados') ? `<button class="mobile-nav-btn ${s === 'adm-chamados' ? 'active' : ''}" onclick="navigateAdmin('adm-chamados')">${Icons.megaphone}<span>Chamados</span></button>` : ''}
+    `;
+  }
   return `
     <button class="mobile-nav-btn ${s === 'adm-dashboard' ? 'active' : ''}" onclick="navigateAdmin('adm-dashboard')">${Icons.home}<span>Painel</span></button>
     <button class="mobile-nav-btn ${s === 'adm-condominios' ? 'active' : ''}" onclick="navigateAdmin('adm-condominios')">${Icons.building}<span>Prédios</span></button>
@@ -700,9 +800,10 @@ function getResidentPageHeading() {
 
 function getAdminPageHeading() {
   const map = {
-    'adm-dashboard': 'Painel Executivo da Gestão',
+    'adm-dashboard': isInspectorUser() ? 'Painel do Vistoriador' : 'Painel Executivo da Gestão',
     'adm-condominios': 'Condomínios Administrados',
     'adm-condominos': 'Condôminos e Moradores',
+    'adm-equipe': 'Equipe e Permissões de Vistoriadores',
     'adm-agenda': 'Agenda de Vistorias',
     'adm-vistoria': 'Execução de Vistoria e Checklist',
     'adm-pendencias': 'Controle de Pendências e Não-Conformidades',
@@ -718,7 +819,9 @@ function getAdminPageHeading() {
 function renderWebLoginPage() {
   const role = AppState.db.session.loginChoiceRole || 'resident';
   const isRes = role === 'resident';
-  const authMode = !isRes && AppState.db.session.authMode === 'signup' ? 'signup' : 'login';
+  const isInsp = role === 'inspector';
+  const isAdmin = role === 'admin';
+  const authMode = isAdmin && AppState.db.session.authMode === 'signup' ? 'signup' : 'login';
   const cloudOn = window.CondoCloud && window.CondoCloud.isCloudEnabled();
 
   return `
@@ -734,19 +837,23 @@ function renderWebLoginPage() {
         </div>
 
         <div class="hero-middle">
-          <h2>Uma plataforma, duas experiências integradas.</h2>
+          <h2>Uma plataforma, experiências integradas.</h2>
           <p>
-            O Síndico cria sua conta, cadastra seus condomínios e libera o acesso dos condôminos com CPF e senha. Cada morador acompanha documentos, comunicados, reservas e chamados direto do celular.
+            O Síndico cria sua conta, cadastra seus condomínios, libera o acesso dos condôminos e define permissões para sua equipe de vistoriadores com CPF e senha.
           </p>
 
           <div class="hero-pillars">
             <div class="hero-pillar-card">
               <h4>🏢 Para o Síndico / Gestor</h4>
-              <p>Crie sua conta, cadastre seus condomínios, gerencie condôminos, vistorias, pendências e relatórios em PDF.</p>
+              <p>Gerencie condomínios, condôminos, equipe de vistoriadores, documentos e relatórios em PDF.</p>
+            </div>
+            <div class="hero-pillar-card">
+              <h4>📋 Para o Vistoriador</h4>
+              <p>Acesse com CPF e senha liberados pelo gestor para executar vistorias, pendências e chamados nos prédios autorizados.</p>
             </div>
             <div class="hero-pillar-card">
               <h4>🏠 Para o Condômino</h4>
-              <p>Acesse com o CPF e senha cadastrados pelo síndico para consultar documentos, reservar áreas e abrir chamados.</p>
+              <p>Acesse com o CPF e senha para consultar documentos, reservar áreas, ver vistorias e abrir chamados.</p>
             </div>
           </div>
         </div>
@@ -773,27 +880,35 @@ function renderWebLoginPage() {
             <p style="font-size:13px;color:#94a3b8;margin-top:4px;">
               ${isRes
                 ? 'Informe o CPF e senha cadastrados pelo seu síndico'
-                : (authMode === 'signup'
-                  ? 'Cadastre-se para gerenciar seus condomínios e moradores'
-                  : 'Entre com seu e-mail e senha de síndico/gestor')}
+                : isInsp
+                  ? 'Informe o CPF e senha liberados pelo gestor (senha inicial: 6 primeiros dígitos do CPF)'
+                  : (authMode === 'signup'
+                    ? 'Cadastre-se para gerenciar seus condomínios e equipe'
+                    : 'Entre com seu e-mail e senha de síndico/gestor')}
             </p>
           </div>
 
-          <div class="role-choice-grid">
+          <div class="role-choice-grid" style="grid-template-columns:repeat(3,1fr);">
             <div class="role-choice-card resident ${isRes ? 'selected' : ''}" onclick="selectLoginRole('resident')">
               <div class="role-emoji">🏠</div>
               <div class="role-title">Sou Inquilino</div>
-              <div class="role-sub">Morador / Condômino</div>
+              <div class="role-sub">Morador</div>
             </div>
 
-            <div class="role-choice-card admin ${!isRes ? 'selected' : ''}" onclick="selectLoginRole('admin')">
+            <div class="role-choice-card admin ${isInsp ? 'selected' : ''}" onclick="selectLoginRole('inspector')">
+              <div class="role-emoji">📋</div>
+              <div class="role-title">Sou Vistoriador</div>
+              <div class="role-sub">Equipe</div>
+            </div>
+
+            <div class="role-choice-card admin ${isAdmin ? 'selected' : ''}" onclick="selectLoginRole('admin')">
               <div class="role-emoji">🏢</div>
               <div class="role-title">Sou Gestor</div>
-              <div class="role-sub">Administradora / Síndico</div>
+              <div class="role-sub">Síndico</div>
             </div>
           </div>
 
-          ${!isRes ? `
+          ${isAdmin ? `
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px;background:rgba(255,255,255,0.06);padding:4px;border-radius:10px;">
               <button type="button" onclick="setAuthMode('login')" style="border:none;border-radius:8px;padding:8px;font-size:12.5px;font-weight:700;cursor:pointer;background:${authMode === 'login' ? '#2563eb' : 'transparent'};color:#fff;">
                 Já tenho conta
@@ -804,7 +919,7 @@ function renderWebLoginPage() {
             </div>
           ` : ''}
 
-          ${isRes ? `
+          ${isRes || isInsp ? `
             <form class="login-form-box" onsubmit="handleUnifiedLoginSubmit(event)">
               <div class="input-with-icon">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
@@ -820,11 +935,11 @@ function renderWebLoginPage() {
 
               <div class="input-with-icon">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                <input type="password" id="loginPassInput" placeholder="Senha de acesso" required />
+                <input type="password" id="loginPassInput" placeholder="Senha (inicial: 6 primeiros dígitos do CPF)" required />
               </div>
 
-              <button type="submit" class="btn-primary-blue" ${AppState.authLoading ? 'disabled' : ''} style="margin-top:6px;background:linear-gradient(180deg,#10b981,#059669)">
-                ${AppState.authLoading ? 'Entrando...' : 'Entrar como Condômino'}
+              <button type="submit" class="btn-primary-blue" ${AppState.authLoading ? 'disabled' : ''} style="margin-top:6px;background:${isInsp ? 'linear-gradient(180deg,#2563eb,#1d4ed8)' : 'linear-gradient(180deg,#10b981,#059669)'}">
+                ${AppState.authLoading ? 'Entrando...' : (isInsp ? 'Entrar como Vistoriador' : 'Entrar como Condômino')}
               </button>
             </form>
           ` : authMode === 'login' ? `
@@ -1682,88 +1797,119 @@ function renderResVistorias() {
 function renderAdminViewport() {
   switch (AppState.adminScreen) {
     case 'adm-dashboard': return renderAdmDashboard();
-    case 'adm-condominios': return renderAdmCondominios();
-    case 'adm-condominos': return renderAdmCondominos();
-    case 'adm-agenda': return renderAdmAgenda();
-    case 'adm-vistoria': return renderAdmVistoria();
-    case 'adm-pendencias': return renderAdmPendencias();
-    case 'adm-chamados': return renderAdmChamados();
-    case 'adm-relatorio': return renderAdmRelatorio();
+    case 'adm-condominios': return hasAdminPermission('condominios') ? renderAdmCondominios() : renderAdmDashboard();
+    case 'adm-condominos': return hasAdminPermission('condominos') ? renderAdmCondominos() : renderAdmDashboard();
+    case 'adm-equipe': return hasAdminPermission('equipe') ? renderAdmEquipe() : renderAdmDashboard();
+    case 'adm-agenda': return hasAdminPermission('agenda') ? renderAdmAgenda() : renderAdmDashboard();
+    case 'adm-vistoria': return hasAdminPermission('vistoria') ? renderAdmVistoria() : renderAdmDashboard();
+    case 'adm-pendencias': return hasAdminPermission('pendencias') ? renderAdmPendencias() : renderAdmDashboard();
+    case 'adm-chamados': return hasAdminPermission('chamados') ? renderAdmChamados() : renderAdmDashboard();
+    case 'adm-relatorio': return hasAdminPermission('relatorio') ? renderAdmRelatorio() : renderAdmDashboard();
     default: return renderAdmDashboard();
   }
 }
 
 function renderAdmDashboard() {
+  const isInsp = isInspectorUser();
   const totalCondos = AppState.db.condos.length;
   const totalResidents = (AppState.db.residents || []).length;
   const totalUnits = AppState.db.condos.reduce((acc, c) => acc + Number(c.units || 0), 0);
-  const totalInspections = AppState.db.inspections.length;
-  const doneInspections = AppState.db.inspections.filter(i => i.status === 'Concluída').length;
+
+  const visibleInspections = filterByInspectorCondos(AppState.db.inspections);
+  const visibleTickets = filterByInspectorCondos(AppState.db.tickets);
+  const visiblePendings = filterByInspectorCondos(AppState.db.pendings);
+
+  const totalInspections = visibleInspections.length;
+  const doneInspections = visibleInspections.filter(i => i.status === 'Concluída').length;
   const pendInspections = totalInspections - doneInspections;
 
-  const activeTickets = AppState.db.tickets.filter(t => t.status !== 'Concluído').length;
-  const activePendings = AppState.db.pendings.filter(p => p.status !== 'Resolvida').length;
+  const activeTickets = visibleTickets.filter(t => t.status !== 'Concluído').length;
+  const activePendings = visiblePendings.filter(p => p.status !== 'Resolvida').length;
+  const allowedCondos = AppState.db.currentUser?.admin?.allowedCondos || [];
 
   return `
-    <div class="kpi-grid-2x3">
-      <div class="kpi-card" onclick="navigateAdmin('adm-condominios')">
-        <div class="kpi-top">🏢 Condomínios</div>
-        <div class="kpi-number">${totalCondos}</div>
-        <div class="kpi-sub pos">Gerenciar carteira →</div>
-      </div>
-
-      <div class="kpi-card" onclick="navigateAdmin('adm-condominos')">
-        <div class="kpi-top">👥 Condôminos</div>
-        <div class="kpi-number">${totalResidents}</div>
-        <div class="kpi-sub pos">Cadastrar moradores →</div>
-      </div>
-
-      <div class="kpi-card" onclick="navigateAdmin('adm-condominios')">
-        <div class="kpi-top">🔑 Unidades</div>
-        <div class="kpi-number">${totalUnits}</div>
-        <div class="kpi-sub">Total administrado</div>
-      </div>
-
-      <div class="kpi-card" onclick="navigateAdmin('adm-agenda')">
-        <div class="kpi-top">📋 Vistorias</div>
-        <div class="kpi-number">${totalInspections}</div>
-        <div class="kpi-sub">
-          <span style="color:#059669;">✓ ${doneInspections} concluídas</span>
-          <span style="color:#d97706;">⏳ ${pendInspections} pendentes</span>
+    ${isInsp ? `
+      <div class="app-card" style="margin-bottom:16px;background:#eff6ff;border-color:#bfdbfe;">
+        <div style="font-size:13.5px;font-weight:700;color:#1e40af;">
+          📋 Acesso de Vistoriador · Condomínios liberados: ${allowedCondos.includes('Todos') ? 'Todos' : (allowedCondos.join(', ') || 'Nenhum')}
         </div>
       </div>
+    ` : ''}
 
-      <div class="kpi-card" onclick="navigateAdmin('adm-chamados')">
-        <div class="kpi-top">🔧 Chamados Ativos</div>
-        <div class="kpi-number">${activeTickets}</div>
-        <div class="kpi-sub">Total registrado: ${AppState.db.tickets.length}</div>
-      </div>
+    <div class="kpi-grid-2x3">
+      ${!isInsp ? `
+        <div class="kpi-card" onclick="navigateAdmin('adm-condominios')">
+          <div class="kpi-top">🏢 Condomínios</div>
+          <div class="kpi-number">${totalCondos}</div>
+          <div class="kpi-sub pos">Gerenciar carteira →</div>
+        </div>
 
-      <div class="kpi-card" onclick="navigateAdmin('adm-pendencias')">
-        <div class="kpi-top">⚠️ Pendências</div>
-        <div class="kpi-number">${activePendings}</div>
-        <div class="kpi-sub">Aguardando solução</div>
-      </div>
+        <div class="kpi-card" onclick="navigateAdmin('adm-condominos')">
+          <div class="kpi-top">👥 Condôminos</div>
+          <div class="kpi-number">${totalResidents}</div>
+          <div class="kpi-sub pos">Cadastrar moradores →</div>
+        </div>
 
-      <div class="kpi-card" onclick="navigateAdmin('adm-relatorio')">
-        <div class="kpi-top">📑 Relatórios PDF</div>
-        <div class="kpi-number">${doneInspections}</div>
-        <div class="kpi-sub pos">Consultar laudos →</div>
-      </div>
+        <div class="kpi-card" onclick="navigateAdmin('adm-condominios')">
+          <div class="kpi-top">🔑 Unidades</div>
+          <div class="kpi-number">${totalUnits}</div>
+          <div class="kpi-sub">Total administrado</div>
+        </div>
+      ` : ''}
+
+      ${hasAdminPermission('agenda') ? `
+        <div class="kpi-card" onclick="navigateAdmin('adm-agenda')">
+          <div class="kpi-top">📋 Vistorias</div>
+          <div class="kpi-number">${totalInspections}</div>
+          <div class="kpi-sub">
+            <span style="color:#059669;">✓ ${doneInspections} concluídas</span>
+            <span style="color:#d97706;">⏳ ${pendInspections} pendentes</span>
+          </div>
+        </div>
+      ` : ''}
+
+      ${hasAdminPermission('chamados') ? `
+        <div class="kpi-card" onclick="navigateAdmin('adm-chamados')">
+          <div class="kpi-top">🔧 Chamados Ativos</div>
+          <div class="kpi-number">${activeTickets}</div>
+          <div class="kpi-sub">Total registrado: ${visibleTickets.length}</div>
+        </div>
+      ` : ''}
+
+      ${hasAdminPermission('pendencias') ? `
+        <div class="kpi-card" onclick="navigateAdmin('adm-pendencias')">
+          <div class="kpi-top">⚠️ Pendências</div>
+          <div class="kpi-number">${activePendings}</div>
+          <div class="kpi-sub">Aguardando solução</div>
+        </div>
+      ` : ''}
+
+      ${hasAdminPermission('relatorio') ? `
+        <div class="kpi-card" onclick="navigateAdmin('adm-relatorio')">
+          <div class="kpi-top">📑 Relatórios PDF</div>
+          <div class="kpi-number">${doneInspections}</div>
+          <div class="kpi-sub pos">Consultar laudos →</div>
+        </div>
+      ` : ''}
     </div>
 
     <div class="section-header-row">
-      <h3>Cadastros Rápidos da Administradora</h3>
+      <h3>${isInsp ? 'Ações Rápidas do Vistoriador' : 'Cadastros Rápidos da Administradora'}</h3>
     </div>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;">
-      <button class="btn-outline-sm" style="padding:14px;" onclick="openNewCondoModal()">🏢 + Cadastrar Condomínio</button>
-      <button class="btn-outline-sm" style="padding:14px;" onclick="openNewResidentModal()">👥 + Cadastrar Condômino</button>
-      <button class="btn-outline-sm" style="padding:14px;" onclick="openNewInspectionModal()">📋 + Agendar Vistoria</button>
-      <button class="btn-outline-sm" style="padding:14px;" onclick="openNewPendingModal()">⚠️ + Registrar Pendência</button>
-      <button class="btn-outline-sm" style="padding:14px;" onclick="openNewNoticeModal()">📢 + Publicar Comunicado</button>
-      <button class="btn-outline-sm" style="padding:14px;" onclick="openNewSpaceModal()">🏛️ + Cadastrar Área Comum</button>
-      <button class="btn-outline-sm" style="padding:14px;" onclick="openNewDocumentModal()">📁 + Publicar Documento</button>
+      ${!isInsp ? `
+        <button class="btn-outline-sm" style="padding:14px;" onclick="openNewCondoModal()">🏢 + Cadastrar Condomínio</button>
+        <button class="btn-outline-sm" style="padding:14px;" onclick="openNewResidentModal()">👥 + Cadastrar Condômino</button>
+        <button class="btn-outline-sm" style="padding:14px;" onclick="navigateAdmin('adm-equipe')">🛡️ Gerenciar Equipe</button>
+      ` : ''}
+      ${hasAdminPermission('agenda') ? `<button class="btn-outline-sm" style="padding:14px;" onclick="openNewInspectionModal()">📋 + Agendar Vistoria</button>` : ''}
+      ${hasAdminPermission('pendencias') ? `<button class="btn-outline-sm" style="padding:14px;" onclick="openNewPendingModal()">⚠️ + Registrar Pendência</button>` : ''}
+      ${!isInsp ? `
+        <button class="btn-outline-sm" style="padding:14px;" onclick="openNewNoticeModal()">📢 + Publicar Comunicado</button>
+        <button class="btn-outline-sm" style="padding:14px;" onclick="openNewSpaceModal()">🏛️ + Cadastrar Área Comum</button>
+        <button class="btn-outline-sm" style="padding:14px;" onclick="openNewDocumentModal()">📁 + Publicar Documento</button>
+      ` : ''}
     </div>
   `;
 }
@@ -2270,8 +2416,238 @@ async function executeResidentsBatchImport() {
   renderAll();
 }
 
+function renderAdmEquipe() {
+  const team = AppState.db.teamMembers || [];
+  const permLabels = {
+    dashboard: 'Painel',
+    agenda: 'Agenda',
+    vistoria: 'Vistorias',
+    pendencias: 'Pendências',
+    chamados: 'Chamados',
+    relatorio: 'Relatórios PDF'
+  };
+
+  return `
+    <div class="section-header-row">
+      <div>
+        <h3 style="margin:0;">Equipe de Vistoriadores (${team.length})</h3>
+        <p style="font-size:12.5px;color:#64748b;margin:4px 0 0;">Cadastre vistoriadores com CPF, defina os condomínios liberados e personalize o que cada um pode acessar.</p>
+      </div>
+      <button class="btn-solid-sm" onclick="openNewTeamMemberModal()">+ Novo Vistoriador</button>
+    </div>
+
+    <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:12.5px;color:#1e40af;">
+      <strong>🔑 Acesso do Vistoriador:</strong> O login é feito com <strong>CPF + senha</strong> na aba <em>Sou Vistoriador</em>. A senha inicial padrão é sempre os <strong>6 primeiros dígitos do CPF</strong>. Documentos, Condomínios, Condôminos e Equipe ficam ocultos automaticamente.
+    </div>
+
+    ${team.length === 0 ? `
+      <div class="empty-state-box">
+        <div class="empty-icon">🛡️</div>
+        <h4>Nenhum vistoriador cadastrado</h4>
+        <p>Adicione colaboradores da sua equipe e libere o acesso por condomínio e ferramenta.</p>
+        <button class="btn-solid-sm" onclick="openNewTeamMemberModal()">+ Cadastrar Primeiro Vistoriador</button>
+      </div>
+    ` : `
+      <div class="cards-grid-list">
+        ${team.map(m => {
+          const isActive = m.active !== false;
+          const perms = m.permissions || {};
+          const activePerms = Object.keys(permLabels).filter(k => perms[k] !== false);
+          const condos = Array.isArray(m.condos) && m.condos.length > 0 ? m.condos : ['Nenhum'];
+          return `
+            <div class="app-card">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+                <div>
+                  <h4 style="font-size:15px;font-weight:800;color:#0f172a;margin:0;">${m.name}</h4>
+                  <p style="font-size:12.5px;color:#64748b;margin:3px 0 0;">CPF: ${formatCPFFromDigits(m.cpf)} · Senha inicial: ${String(m.cpf || '').replace(/\D/g, '').slice(0, 6)}</p>
+                </div>
+                <span class="status-badge ${isActive ? 'paid' : 'overdue'}">${isActive ? 'Ativo' : 'Inativo'}</span>
+              </div>
+
+              <div style="font-size:12.5px;color:#334155;margin-bottom:8px;">
+                <strong>Condomínios liberados:</strong> ${condos.includes('Todos') ? 'Todos os condomínios' : condos.join(', ')}
+              </div>
+
+              <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
+                ${activePerms.map(k => `<span class="status-badge info">${permLabels[k]}</span>`).join('')}
+              </div>
+
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn-outline-sm" onclick="openNewTeamMemberModal('${m.id}')">✏️ Editar Permissões</button>
+                <button class="btn-outline-sm" onclick="toggleTeamMemberActive('${m.id}')">${isActive ? '⏸️ Desativar' : '▶️ Ativar'}</button>
+                <button class="btn-outline-sm" onclick="resetTeamMemberPassword('${m.id}')">🔑 Resetar Senha</button>
+                <button class="btn-outline-sm" style="color:#dc2626;border-color:#fecaca;" onclick="deleteTeamMember('${m.id}')">🗑️ Remover</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `}
+  `;
+}
+
+function openNewTeamMemberModal(editId = '') {
+  const condos = AppState.db.condos || [];
+  const existing = editId ? (AppState.db.teamMembers || []).find(m => m.id === editId) : null;
+  const selCondos = existing?.condos || (condos.length > 0 ? [] : ['Todos']);
+  const perms = existing?.permissions || {
+    dashboard: true,
+    agenda: true,
+    vistoria: true,
+    pendencias: true,
+    chamados: true,
+    relatorio: true
+  };
+
+  AppState.activeModal = {
+    title: existing ? `Editar Vistoriador: ${existing.name}` : 'Cadastrar Vistoriador',
+    html: `
+      <div class="form-group">
+        <label class="form-label">Nome Completo</label>
+        <input type="text" id="tmNameInput" class="form-control" placeholder="Ex: João Pereira" value="${escapeAttr(existing?.name || '')}" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">CPF (usado para login)</label>
+        <input type="text" id="tmCpfInput" class="form-control" placeholder="000.000.000-00" maxlength="14" oninput="formatCPFMask(this)" value="${escapeAttr(existing ? formatCPFFromDigits(existing.cpf) : '')}" />
+        <small style="font-size:11.5px;color:#64748b;">🔑 A senha inicial será automaticamente os 6 primeiros dígitos do CPF.</small>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Condomínios Liberados</label>
+        <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;background:#f8fafc;">
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;">
+            <input type="checkbox" class="tm-condo-cb" value="Todos" ${selCondos.includes('Todos') ? 'checked' : ''} />
+            Todos os condomínios da carteira
+          </label>
+          ${condos.map(c => `
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+              <input type="checkbox" class="tm-condo-cb" value="${escapeAttr(c.name)}" ${selCondos.includes(c.name) ? 'checked' : ''} />
+              ${c.name}
+            </label>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Ferramentas Permitidas</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#f8fafc;">
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+            <input type="checkbox" id="tmPermAgenda" ${perms.agenda !== false ? 'checked' : ''} /> Agenda de Vistorias
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+            <input type="checkbox" id="tmPermVistoria" ${perms.vistoria !== false ? 'checked' : ''} /> Executar Vistorias
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+            <input type="checkbox" id="tmPermPendencias" ${perms.pendencias !== false ? 'checked' : ''} /> Pendências
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+            <input type="checkbox" id="tmPermChamados" ${perms.chamados !== false ? 'checked' : ''} /> Chamados
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+            <input type="checkbox" id="tmPermRelatorio" ${perms.relatorio !== false ? 'checked' : ''} /> Relatórios PDF
+          </label>
+        </div>
+      </div>
+
+      <button class="btn-primary-blue" onclick="saveTeamMember('${escapeAttr(editId)}')">
+        ${existing ? 'Salvar Alterações' : 'Cadastrar Vistoriador'}
+      </button>
+    `
+  };
+  renderAll();
+}
+
+function saveTeamMember(editId = '') {
+  const name = document.getElementById('tmNameInput')?.value.trim() || '';
+  const rawCpf = document.getElementById('tmCpfInput')?.value.trim() || '';
+  const cleanCpf = rawCpf.replace(/\D/g, '');
+  if (!name || cleanCpf.length !== 11) {
+    showToast('Informe o nome completo e um CPF válido (11 dígitos).');
+    return;
+  }
+
+  const condos = Array.from(document.querySelectorAll('.tm-condo-cb:checked')).map(cb => cb.value);
+  if (condos.length === 0) {
+    showToast('Selecione ao menos um condomínio para o vistoriador.');
+    return;
+  }
+
+  const permissions = {
+    dashboard: true,
+    agenda: Boolean(document.getElementById('tmPermAgenda')?.checked),
+    vistoria: Boolean(document.getElementById('tmPermVistoria')?.checked),
+    pendencias: Boolean(document.getElementById('tmPermPendencias')?.checked),
+    chamados: Boolean(document.getElementById('tmPermChamados')?.checked),
+    relatorio: Boolean(document.getElementById('tmPermRelatorio')?.checked)
+  };
+
+  if (!Array.isArray(AppState.db.teamMembers)) AppState.db.teamMembers = [];
+  const duplicate = AppState.db.teamMembers.find(m =>
+    m.id !== editId && String(m.cpf || '').replace(/\D/g, '') === cleanCpf
+  );
+  if (duplicate) {
+    showToast('Já existe um vistoriador cadastrado com este CPF.');
+    return;
+  }
+
+  const initialPassword = cleanCpf.slice(0, 6);
+  if (editId) {
+    const existing = AppState.db.teamMembers.find(m => m.id === editId);
+    if (existing) {
+      existing.name = name;
+      existing.cpf = cleanCpf;
+      existing.condos = condos;
+      existing.permissions = permissions;
+      if (!existing.password) existing.password = initialPassword;
+    }
+    showToast(`Permissões de "${name}" atualizadas!`);
+  } else {
+    AppState.db.teamMembers.push({
+      id: 'tm-' + Date.now(),
+      name,
+      cpf: cleanCpf,
+      password: initialPassword,
+      role: 'Vistoriador',
+      active: true,
+      condos,
+      permissions,
+      createdAt: todayFormatted()
+    });
+    showToast(`Vistoriador "${name}" cadastrado! Senha inicial: ${initialPassword}`);
+  }
+
+  window.CondoData.saveDB(AppState.db);
+  closeModal();
+}
+
+function toggleTeamMemberActive(memberId) {
+  const m = (AppState.db.teamMembers || []).find(x => x.id === memberId);
+  if (!m) return;
+  m.active = m.active === false;
+  window.CondoData.saveDB(AppState.db);
+  showToast(m.active ? `Acesso de "${m.name}" ativado.` : `Acesso de "${m.name}" desativado.`);
+  renderAll();
+}
+
+function resetTeamMemberPassword(memberId) {
+  const m = (AppState.db.teamMembers || []).find(x => x.id === memberId);
+  if (!m) return;
+  const newPass = String(m.cpf || '').replace(/\D/g, '').slice(0, 6);
+  m.password = newPass;
+  window.CondoData.saveDB(AppState.db);
+  showToast(`Senha de "${m.name}" redefinida para ${newPass} (6 primeiros dígitos do CPF).`);
+  renderAll();
+}
+
+function deleteTeamMember(memberId) {
+  AppState.db.teamMembers = (AppState.db.teamMembers || []).filter(x => x.id !== memberId);
+  window.CondoData.saveDB(AppState.db);
+  showToast('Vistoriador removido da equipe.');
+  renderAll();
+}
+
 function renderAdmAgenda() {
-  const inspections = AppState.db.inspections;
+  const inspections = filterByInspectorCondos(AppState.db.inspections);
 
   return `
     <div class="section-header-row">
@@ -2313,7 +2689,8 @@ function openInspectionScreen(insId) {
 }
 
 function renderAdmVistoria() {
-  const ins = AppState.db.inspections.find(i => i.id === AppState.activeInspectionId) || AppState.db.inspections[0];
+  const visibleInspections = filterByInspectorCondos(AppState.db.inspections);
+  const ins = visibleInspections.find(i => i.id === AppState.activeInspectionId) || visibleInspections[0];
 
   if (!ins) {
     return `
@@ -2539,7 +2916,7 @@ function completeInspection(insId) {
 }
 
 function renderAdmPendencias() {
-  const all = AppState.db.pendings;
+  const all = filterByInspectorCondos(AppState.db.pendings);
   const urgentCount = all.filter(p => p.priority === 'Urgente' && p.status !== 'Resolvida').length;
   const resolvedCount = all.filter(p => p.status === 'Resolvida').length;
 
@@ -2608,7 +2985,7 @@ function renderAdmPendencias() {
 }
 
 function renderAdmChamados() {
-  const filtered = AppState.db.tickets.filter(t => {
+  const filtered = filterByInspectorCondos(AppState.db.tickets).filter(t => {
     const matchesSearch = t.title.toLowerCase().includes(AppState.admTicketsSearch.toLowerCase()) ||
                           t.id.toLowerCase().includes(AppState.admTicketsSearch.toLowerCase()) ||
                           t.condoName.toLowerCase().includes(AppState.admTicketsSearch.toLowerCase());
@@ -2688,7 +3065,8 @@ function renderAdmChamados() {
 }
 
 function renderAdmRelatorio() {
-  const ins = AppState.db.inspections.find(i => i.id === AppState.activeInspectionId) || AppState.db.inspections[0];
+  const visibleInspections = filterByInspectorCondos(AppState.db.inspections);
+  const ins = visibleInspections.find(i => i.id === AppState.activeInspectionId) || visibleInspections[0];
 
   if (!ins) {
     return `
@@ -3617,9 +3995,8 @@ function openNewResidentModal(defaultCondoId = '') {
         <label class="form-label">E-mail (opcional)</label>
         <input type="email" id="newResEmail" class="form-control" placeholder="morador@email.com" />
       </div>
-      <div class="form-group">
-        <label class="form-label">Senha Inicial de Acesso</label>
-        <input type="password" id="newResPass" class="form-control" placeholder="Mínimo 4 caracteres" />
+      <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:12px;color:#1e40af;">
+        <strong>🔑 Senha Inicial Automática:</strong> Será definida automaticamente como os <strong>6 primeiros dígitos do CPF</strong>.
       </div>
       <button class="btn-primary-blue" onclick="saveNewResident()">Cadastrar Condômino</button>
     `
@@ -3634,14 +4011,14 @@ async function saveNewResident() {
   const cpf = document.getElementById('newResCpf')?.value.trim() || '';
   const unit = document.getElementById('newResUnit')?.value.trim() || '';
   const email = document.getElementById('newResEmail')?.value.trim() || '';
-  const password = document.getElementById('newResPass')?.value || '';
+  const cleanCpf = cpf.replace(/\D/g, '');
 
-  if (!condo || !fullName || !cpf || !unit || password.length < 4) {
-    showToast('Preencha condomínio, nome, CPF, unidade e senha (mín. 4 caracteres).');
+  if (!condo || !fullName || cleanCpf.length !== 11 || !unit) {
+    showToast('Preencha condomínio, nome, CPF válido (11 dígitos) e unidade.');
     return;
   }
 
-  const cleanCpf = cpf.replace(/\D/g, '');
+  const password = cleanCpf.slice(0, 6);
   if ((AppState.db.residents || []).some(r => r.cpf.replace(/\D/g, '') === cleanCpf)) {
     showToast('Já existe um condômino cadastrado com este CPF.');
     return;
@@ -3722,7 +4099,8 @@ function syncDeleteAdminRow(table, id) {
 }
 
 function openNewInspectionModal(defaultCondo = '') {
-  const hasCondos = AppState.db.condos.length > 0;
+  const availableCondos = filterByInspectorCondos(AppState.db.condos, 'name');
+  const hasCondos = availableCondos.length > 0;
   AppState.activeModal = {
     title: 'Agendar Nova Vistoria',
     html: `
@@ -3730,7 +4108,7 @@ function openNewInspectionModal(defaultCondo = '') {
         <label class="form-label">Condomínio</label>
         ${hasCondos ? `
           <select id="newInsCondo" class="form-control">
-            ${AppState.db.condos.map(c => `<option value="${c.name}" ${c.name === defaultCondo ? 'selected' : ''}>${c.name}</option>`).join('')}
+            ${availableCondos.map(c => `<option value="${c.name}" ${c.name === defaultCondo ? 'selected' : ''}>${c.name}</option>`).join('')}
           </select>
         ` : `
           <input type="text" id="newInsCondo" class="form-control" placeholder="Digite o nome do condomínio" value="${defaultCondo}" />

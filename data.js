@@ -44,6 +44,7 @@ const INITIAL_DATA = {
     }
   },
   syndicAccounts: [],
+  teamMembers: [],
   condos: [],
   residents: [],
   boletos: [],
@@ -76,6 +77,7 @@ function normalizeDB(parsed) {
       admin: { ...base.currentUser.admin, ...(parsed.currentUser?.admin || {}) }
     },
     syndicAccounts: Array.isArray(parsed.syndicAccounts) ? parsed.syndicAccounts : [],
+    teamMembers: Array.isArray(parsed.teamMembers) ? parsed.teamMembers : [],
     condos: Array.isArray(parsed.condos) ? parsed.condos : [],
     residents: Array.isArray(parsed.residents) ? parsed.residents : [],
     boletos: Array.isArray(parsed.boletos) ? parsed.boletos : [],
