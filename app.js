@@ -1891,6 +1891,22 @@ function renderAdmVistoria() {
   `;
 }
 
+function syncInspectionCloud(ins) {
+  if (!ins) return;
+  syncAdminRow('inspections', {
+    id: ins.id,
+    condo_name: ins.condoName,
+    type: ins.type,
+    date: ins.date,
+    time: ins.time,
+    status: ins.status,
+    inspector: ins.inspector,
+    observations: ins.observations,
+    photos: ins.photos,
+    checklist: ins.checklist
+  });
+}
+
 function toggleChecklistItem(insId, chkId) {
   const ins = AppState.db.inspections.find(i => i.id === insId);
   if (!ins) return;
@@ -1898,6 +1914,7 @@ function toggleChecklistItem(insId, chkId) {
   if (item) {
     item.checked = !item.checked;
     window.CondoData.saveDB(AppState.db);
+    syncInspectionCloud(ins);
     renderAll();
   }
 }
@@ -1911,18 +1928,22 @@ function updateInspectionObs(insId, val) {
 }
 
 function saveInspectionDraft() {
+  const ins = AppState.db.inspections.find(i => i.id === AppState.activeInspectionId) || AppState.db.inspections[0];
   window.CondoData.saveDB(AppState.db);
+  syncInspectionCloud(ins);
   showToast('Progresso da vistoria salvo!');
 }
 
 function completeInspection(insId) {
   const ins = AppState.db.inspections.find(i => i.id === insId);
   if (ins) {
-    ins.status = 'Concluída';
-    ins.checklist.forEach(c => { c.checked = true; });
+    const total = ins.checklist.length;
+    const checked = ins.checklist.filter(c => c.checked).length;
+    ins.status = (total > 0 && checked === total) ? 'Concluída' : 'Concluída (Com Pendências)';
     window.CondoData.saveDB(AppState.db);
+    syncInspectionCloud(ins);
   }
-  showToast('Vistoria concluída! Relatório gerado.');
+  showToast('Vistoria finalizada! Relatório atualizado.');
   AppState.adminScreen = 'adm-relatorio';
   renderAll();
 }
@@ -2087,7 +2108,8 @@ function renderAdmRelatorio() {
 
   const totalItems = ins.checklist.length;
   const checkedItems = ins.checklist.filter(c => c.checked).length;
-  const conformity = totalItems > 0 ? Math.round((checkedItems / totalItems) * 100) : 100;
+  const conformity = totalItems > 0 ? Math.round((checkedItems / totalItems) * 100) : 0;
+  const conformityColor = conformity >= 80 ? '#059669' : conformity >= 50 ? '#d97706' : '#dc2626';
   const condoPendings = AppState.db.pendings.filter(p => p.condoName === ins.condoName);
 
   return `
@@ -2100,7 +2122,7 @@ function renderAdmRelatorio() {
         </div>
       </div>
       <div style="display:flex;gap:10px;align-items:center;">
-        <span class="status-badge ${ins.status === 'Concluída' ? 'paid' : 'open'}">${ins.status}</span>
+        <span class="status-badge ${checkedItems === totalItems && totalItems > 0 ? 'paid' : 'open'}">${ins.status}</span>
         <button class="btn-solid-sm" onclick="exportInspectionReportPDF()">📄 Exportar / Imprimir PDF</button>
       </div>
     </div>
@@ -2118,8 +2140,8 @@ function renderAdmRelatorio() {
       </div>
       <div class="kpi-card">
         <div class="kpi-top">📊 Índice de Conformidade</div>
-        <div class="kpi-number" style="color:#059669;">${conformity}%</div>
-        <div class="kpi-sub">Resultado geral</div>
+        <div class="kpi-number" style="color:${conformityColor};">${conformity}%</div>
+        <div class="kpi-sub">${checkedItems} de ${totalItems} itens marcados</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-top">👤 Responsável Técnico</div>
