@@ -1,10 +1,12 @@
 /**
- * CondoGest - Camada de Dados e Estado (LocalStorage)
- * Base limpa pronta para cadastros e testes práticos.
+ * CondoGest - Camada de Dados, Sessão e Integração Supabase
+ * Funciona com Supabase na nuvem (multi-dispositivo) e mantém cache local em LocalStorage.
  */
 
-const STORAGE_KEY = 'condogest_prod_db_v7';
+const STORAGE_KEY = 'condogest_prod_db_v8';
+const CLOUD_CONFIG_KEY = 'condogest_supabase_override';
 const LEGACY_STORAGE_KEYS = [
+  'condogest_prod_db_v7',
   'condogest_prod_db_v6',
   'condogest_prod_db_v5',
   'condogest_prod_db_v4',
@@ -15,10 +17,13 @@ const INITIAL_DATA = {
   session: {
     isLoggedIn: false,
     activeRole: null, // 'resident' | 'admin'
-    loginChoiceRole: 'resident'
+    loginChoiceRole: 'resident',
+    authMode: 'login', // 'login' | 'signup'
+    residentAuth: null // { cpf, password } usado para RPCs do morador no Supabase
   },
   currentUser: {
     resident: {
+      id: null,
       name: 'Condômino',
       fullName: 'Condômino',
       cpf: '',
@@ -28,15 +33,19 @@ const INITIAL_DATA = {
       condoName: ''
     },
     admin: {
+      id: null,
       name: 'Gestor',
       fullName: 'Gestor',
       cpf: '',
       role: 'Gestor / Administradora',
       email: '',
+      phone: '',
       dateLabel: ''
     }
   },
+  syndicAccounts: [],
   condos: [],
+  residents: [],
   boletos: [],
   tickets: [],
   inspections: [],
@@ -66,7 +75,9 @@ function normalizeDB(parsed) {
       resident: { ...base.currentUser.resident, ...(parsed.currentUser?.resident || {}) },
       admin: { ...base.currentUser.admin, ...(parsed.currentUser?.admin || {}) }
     },
+    syndicAccounts: Array.isArray(parsed.syndicAccounts) ? parsed.syndicAccounts : [],
     condos: Array.isArray(parsed.condos) ? parsed.condos : [],
+    residents: Array.isArray(parsed.residents) ? parsed.residents : [],
     boletos: Array.isArray(parsed.boletos) ? parsed.boletos : [],
     tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [],
     inspections: Array.isArray(parsed.inspections) ? parsed.inspections : [],
@@ -108,8 +119,322 @@ function resetDB() {
   return fresh;
 }
 
+/* ==========================================================================
+   Cliente Supabase (Nuvem)
+   ========================================================================== */
+let _supabaseClient = null;
+let _supabaseSignature = '';
+
+function getCloudConfig() {
+  const fileCfg = window.CONDOGEST_CONFIG || {};
+  let override = {};
+  try {
+    const raw = localStorage.getItem(CLOUD_CONFIG_KEY);
+    if (raw) override = JSON.parse(raw);
+  } catch (e) {
+    override = {};
+  }
+  return {
+    url: (override.SUPABASE_URL || fileCfg.SUPABASE_URL || '').trim(),
+    anonKey: (override.SUPABASE_ANON_KEY || fileCfg.SUPABASE_ANON_KEY || '').trim()
+  };
+}
+
+function saveCloudConfig(url, anonKey) {
+  localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify({
+    SUPABASE_URL: (url || '').trim(),
+    SUPABASE_ANON_KEY: (anonKey || '').trim()
+  }));
+  _supabaseClient = null;
+  _supabaseSignature = '';
+}
+
+function getSupabaseClient() {
+  const cfg = getCloudConfig();
+  if (!cfg.url || !cfg.anonKey || !window.supabase || !window.supabase.createClient) {
+    return null;
+  }
+  const sig = `${cfg.url}|${cfg.anonKey}`;
+  if (_supabaseClient && _supabaseSignature === sig) {
+    return _supabaseClient;
+  }
+  _supabaseClient = window.supabase.createClient(cfg.url, cfg.anonKey);
+  _supabaseSignature = sig;
+  return _supabaseClient;
+}
+
+function isCloudEnabled() {
+  return Boolean(getSupabaseClient());
+}
+
+async function signupSyndicCloud({ fullName, cpf, email, phone, password }) {
+  const sb = getSupabaseClient();
+  if (!sb) return { ok: false, error: 'Supabase não configurado.' };
+
+  const { data, error } = await sb.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { full_name: fullName, cpf }
+    }
+  });
+  if (error) return { ok: false, error: error.message };
+
+  const user = data.user;
+  if (!user) return { ok: false, error: 'Não foi possível criar o usuário.' };
+
+  if (data.session) {
+    const { error: profErr } = await sb.from('profiles').upsert({
+      id: user.id,
+      full_name: fullName,
+      cpf,
+      email,
+      phone: phone || '',
+      role: 'admin'
+    });
+    if (profErr) return { ok: false, error: profErr.message };
+  }
+
+  return {
+    ok: true,
+    needsEmailConfirm: !data.session,
+    userId: user.id
+  };
+}
+
+async function loginSyndicCloud({ email, password }) {
+  const sb = getSupabaseClient();
+  if (!sb) return { ok: false, error: 'Supabase não configurado.' };
+
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) return { ok: false, error: error.message };
+
+  const user = data.user;
+  let { data: profile } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
+
+  if (!profile) {
+    const meta = user.user_metadata || {};
+    const fallbackProfile = {
+      id: user.id,
+      full_name: meta.full_name || email.split('@')[0],
+      cpf: meta.cpf || '',
+      email: user.email || email,
+      phone: '',
+      role: 'admin'
+    };
+    await sb.from('profiles').upsert(fallbackProfile);
+    profile = fallbackProfile;
+  }
+
+  return { ok: true, profile };
+}
+
+async function fetchSyndicWorkspaceCloud(syndicId) {
+  const sb = getSupabaseClient();
+  if (!sb || !syndicId) return null;
+
+  const [
+    condosRes,
+    residentsRes,
+    boletosRes,
+    ticketsRes,
+    inspectionsRes,
+    pendingsRes,
+    documentsRes,
+    spacesRes,
+    noticesRes
+  ] = await Promise.all([
+    sb.from('condos').select('*').eq('syndic_id', syndicId).order('created_at', { ascending: false }),
+    sb.from('residents').select('id,syndic_id,condo_id,condo_name,full_name,cpf,email,unit,status,created_at').eq('syndic_id', syndicId).order('created_at', { ascending: false }),
+    sb.from('boletos').select('*').eq('syndic_id', syndicId).order('created_at', { ascending: false }),
+    sb.from('tickets').select('*').eq('syndic_id', syndicId).order('created_at', { ascending: false }),
+    sb.from('inspections').select('*').eq('syndic_id', syndicId).order('created_at', { ascending: false }),
+    sb.from('pendings').select('*').eq('syndic_id', syndicId).order('created_at', { ascending: false }),
+    sb.from('documents').select('*').eq('syndic_id', syndicId).order('created_at', { ascending: false }),
+    sb.from('spaces').select('*').eq('syndic_id', syndicId).order('created_at', { ascending: true }),
+    sb.from('notices').select('*').eq('syndic_id', syndicId).order('created_at', { ascending: false })
+  ]);
+
+  return {
+    condos: (condosRes.data || []).map(c => ({
+      id: c.id,
+      name: c.name,
+      city: c.city,
+      address: c.address,
+      units: c.units,
+      syndic: c.syndic,
+      status: c.status,
+      conformity: c.conformity
+    })),
+    residents: (residentsRes.data || []).map(r => ({
+      id: r.id,
+      condoId: r.condo_id,
+      condoName: r.condo_name,
+      fullName: r.full_name,
+      cpf: r.cpf,
+      email: r.email,
+      unit: r.unit,
+      status: r.status
+    })),
+    boletos: (boletosRes.data || []).map(b => ({
+      id: b.id,
+      condoName: b.condo_name,
+      residentCpf: b.resident_cpf,
+      month: b.month,
+      type: b.type,
+      dueDate: b.due_date,
+      paidDate: b.paid_date,
+      amount: Number(b.amount || 0),
+      status: b.status,
+      unit: b.unit,
+      barcode: b.barcode,
+      receiptId: b.receipt_id,
+      breakdown: b.breakdown || []
+    })),
+    tickets: (ticketsRes.data || []).map(t => ({
+      id: t.id,
+      title: t.title,
+      category: t.category,
+      description: t.description,
+      date: t.date,
+      shortDate: t.short_date,
+      status: t.status,
+      priority: t.priority,
+      condoName: t.condo_name,
+      unit: t.unit,
+      author: t.author,
+      visibleToResident: t.visible_to_resident,
+      linkedPendingId: t.linked_pending_id,
+      photos: t.photos || [],
+      history: t.history || []
+    })),
+    inspections: (inspectionsRes.data || []).map(i => ({
+      id: i.id,
+      condoName: i.condo_name,
+      type: i.type,
+      date: i.date,
+      time: i.time,
+      status: i.status,
+      inspector: i.inspector,
+      observations: i.observations,
+      photos: i.photos || [],
+      checklist: i.checklist || []
+    })),
+    pendings: (pendingsRes.data || []).map(p => ({
+      id: p.id,
+      title: p.title,
+      subtitle: p.subtitle,
+      condoName: p.condo_name,
+      date: p.date,
+      priority: p.priority,
+      status: p.status,
+      origin: p.origin,
+      linkedTicketId: p.linked_ticket_id
+    })),
+    documents: (documentsRes.data || []).map(d => ({
+      id: d.id,
+      title: d.title,
+      category: d.category,
+      size: d.size,
+      updatedAt: d.updated_at,
+      summary: d.summary
+    })),
+    spaces: (spacesRes.data || []).map(s => ({
+      id: s.id,
+      name: s.name,
+      subtitle: s.subtitle,
+      fee: s.fee,
+      rules: s.rules,
+      reservations: s.reservations || []
+    })),
+    notices: (noticesRes.data || []).map(n => ({
+      id: n.id,
+      title: n.title,
+      dateLabel: n.date_label,
+      category: n.category,
+      content: n.content
+    }))
+  };
+}
+
+async function loginResidentCloud({ cpf, password }) {
+  const sb = getSupabaseClient();
+  if (!sb) return { ok: false, error: 'Supabase não configurado.' };
+
+  const { data, error } = await sb.rpc('resident_login_and_fetch', {
+    p_cpf: cpf,
+    p_password: password
+  });
+  if (error) return { ok: false, error: error.message };
+  if (!data || !data.ok) return { ok: false, error: data?.error || 'Falha no login do morador.' };
+  return data;
+}
+
+async function createResidentCloud({ id, condoId, condoName, fullName, cpf, email, unit, password }) {
+  const sb = getSupabaseClient();
+  if (!sb) return { ok: false, error: 'Supabase não configurado.' };
+
+  const { data, error } = await sb.rpc('create_resident_account', {
+    p_id: id,
+    p_condo_id: condoId,
+    p_condo_name: condoName,
+    p_full_name: fullName,
+    p_cpf: cpf,
+    p_email: email || '',
+    p_unit: unit,
+    p_password: password
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, data };
+}
+
+async function deleteResidentCloud(residentId) {
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  await sb.from('residents').delete().eq('id', residentId);
+}
+
+async function upsertRowCloud(table, row) {
+  const sb = getSupabaseClient();
+  if (!sb) return { ok: false };
+  const { error } = await sb.from(table).upsert(row);
+  if (error) {
+    console.error(`Erro Supabase (${table}):`, error);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+async function deleteRowCloud(table, id) {
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  await sb.from(table).delete().eq('id', id);
+}
+
+async function logoutCloud() {
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  await sb.auth.signOut().catch(() => {});
+}
+
 window.CondoData = {
   loadDB,
   saveDB,
   resetDB
+};
+
+window.CondoCloud = {
+  getCloudConfig,
+  saveCloudConfig,
+  getSupabaseClient,
+  isCloudEnabled,
+  signupSyndicCloud,
+  loginSyndicCloud,
+  fetchSyndicWorkspaceCloud,
+  loginResidentCloud,
+  createResidentCloud,
+  deleteResidentCloud,
+  upsertRowCloud,
+  deleteRowCloud,
+  logoutCloud
 };

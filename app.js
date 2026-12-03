@@ -23,6 +23,8 @@ const AppState = {
 
   condosTab: 'Todos',
   condosSearch: '',
+  condominosSearch: '',
+  condominosCondoFilter: 'Todos',
   activeInspectionId: null,
   vistoriaTab: 'Checklist',
   admPendingsTab: 'Todas',
@@ -30,6 +32,7 @@ const AppState = {
   admTicketsSearch: '',
   relatorioTab: 'Resumo',
 
+  authLoading: false,
   draftPhotos: [],
   activeModal: null
 };
@@ -54,7 +57,8 @@ const Icons = {
   camera: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`,
   chevronRight: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`,
   clipboard: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>`,
-  building: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="9" y1="6" x2="9" y2="6.01"/><line x1="15" y1="6" x2="15" y2="6.01"/><line x1="9" y1="10" x2="9" y2="10.01"/><line x1="15" y1="10" x2="15" y2="10.01"/><line x1="9" y1="14" x2="9" y2="14.01"/><line x1="15" y1="14" x2="15" y2="14.01"/><path d="M9 22v-4h6v4"/></svg>`
+  building: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="9" y1="6" x2="9" y2="6.01"/><line x1="15" y1="6" x2="15" y2="6.01"/><line x1="9" y1="10" x2="9" y2="10.01"/><line x1="15" y1="10" x2="15" y2="10.01"/><line x1="9" y1="14" x2="9" y2="14.01"/><line x1="15" y1="14" x2="15" y2="14.01"/><path d="M9 22v-4h6v4"/></svg>`,
+  users: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`
 };
 
 function showToast(msg) {
@@ -83,6 +87,15 @@ function todayFormatted() {
    ========================================================================== */
 function selectLoginRole(role) {
   AppState.db.session.loginChoiceRole = role;
+  if (role === 'resident') {
+    AppState.db.session.authMode = 'login';
+  }
+  window.CondoData.saveDB(AppState.db);
+  renderAll();
+}
+
+function setAuthMode(mode) {
+  AppState.db.session.authMode = mode;
   window.CondoData.saveDB(AppState.db);
   renderAll();
 }
@@ -99,60 +112,278 @@ function formatCPFMask(input) {
   input.value = v;
 }
 
-function handleUnifiedLoginSubmit(e) {
-  e.preventDefault();
-  const role = AppState.db.session.loginChoiceRole || 'resident';
-  const cpfInput = document.getElementById('loginCpfInput');
-  const cpf = cpfInput ? cpfInput.value.trim() : '';
-  if (!cpf) {
-    showToast('Informe seu CPF para entrar.');
-    return;
-  }
-
-  const todayLabel = new Date().toLocaleDateString('pt-BR', {
+function getTodayLabel() {
+  return new Date().toLocaleDateString('pt-BR', {
     weekday: 'short',
     day: '2-digit',
     month: 'long',
     year: 'numeric'
   });
+}
 
-  if (role === 'resident') {
-    const existingRes = AppState.db.currentUser.resident || {};
-    AppState.db.currentUser.resident = {
-      name: 'Condômino',
-      fullName: `Condômino (${cpf})`,
-      cpf,
-      email: existingRes.email || '',
-      unit: existingRes.unit || '',
-      condoId: existingRes.condoId || AppState.db.condos[0]?.id || null,
-      condoName: existingRes.condoName || AppState.db.condos[0]?.name || ''
-    };
-    AppState.viewMode = 'resident';
-    AppState.residentScreen = 'res-home';
-  } else {
-    AppState.db.currentUser.admin = {
-      name: 'Gestor',
-      fullName: `Gestor (${cpf})`,
-      cpf,
-      role: 'Gestor / Administradora',
-      email: '',
-      dateLabel: todayLabel
-    };
-    AppState.viewMode = 'admin';
-    AppState.adminScreen = 'adm-dashboard';
+async function handleSyndicSignupSubmit(e) {
+  e.preventDefault();
+  const fullName = document.getElementById('signupNameInput')?.value.trim() || '';
+  const cpf = document.getElementById('signupCpfInput')?.value.trim() || '';
+  const email = document.getElementById('signupEmailInput')?.value.trim().toLowerCase() || '';
+  const phone = document.getElementById('signupPhoneInput')?.value.trim() || '';
+  const password = document.getElementById('signupPassInput')?.value || '';
+
+  if (!fullName || !cpf || !email || password.length < 6) {
+    showToast('Preencha nome, CPF, e-mail e senha (mín. 6 caracteres).');
+    return;
   }
 
+  if (window.CondoCloud && window.CondoCloud.isCloudEnabled()) {
+    AppState.authLoading = true;
+    renderAll();
+
+    const res = await window.CondoCloud.signupSyndicCloud({ fullName, cpf, email, phone, password });
+    AppState.authLoading = false;
+
+    if (!res.ok) {
+      showToast('Erro ao criar conta: ' + res.error);
+      renderAll();
+      return;
+    }
+
+    if (res.needsEmailConfirm) {
+      AppState.db.session.authMode = 'login';
+      window.CondoData.saveDB(AppState.db);
+      showToast('Conta criada! Confirme seu e-mail e faça login.');
+      renderAll();
+      return;
+    }
+
+    AppState.db.currentUser.admin = {
+      id: res.userId,
+      name: fullName.split(' ')[0],
+      fullName,
+      cpf,
+      role: 'Síndico / Gestor',
+      email,
+      phone,
+      dateLabel: getTodayLabel()
+    };
+    AppState.db.session.isLoggedIn = true;
+    AppState.db.session.activeRole = 'admin';
+    AppState.db.session.residentAuth = null;
+    AppState.viewMode = 'admin';
+    AppState.adminScreen = 'adm-dashboard';
+    window.CondoData.saveDB(AppState.db);
+
+    showToast('Conta de Síndico criada com sucesso!');
+    renderAll();
+    return;
+  }
+
+  // Fallback local (caso Supabase ainda não esteja configurado)
+  const exists = (AppState.db.syndicAccounts || []).some(a => a.email === email || a.cpf === cpf);
+  if (exists) {
+    showToast('Já existe uma conta local com este e-mail ou CPF.');
+    return;
+  }
+
+  const newAcc = {
+    id: 'syn-' + Date.now(),
+    fullName,
+    cpf,
+    email,
+    phone,
+    password
+  };
+  AppState.db.syndicAccounts.push(newAcc);
+  AppState.db.currentUser.admin = {
+    id: newAcc.id,
+    name: fullName.split(' ')[0],
+    fullName,
+    cpf,
+    role: 'Síndico / Gestor',
+    email,
+    phone,
+    dateLabel: getTodayLabel()
+  };
   AppState.db.session.isLoggedIn = true;
-  AppState.db.session.activeRole = role;
+  AppState.db.session.activeRole = 'admin';
+  AppState.viewMode = 'admin';
+  AppState.adminScreen = 'adm-dashboard';
   window.CondoData.saveDB(AppState.db);
 
-  showToast(`Acesso liberado (${cpf})!`);
+  showToast('Conta de Síndico criada (modo local)!');
+  renderAll();
+}
+
+async function handleUnifiedLoginSubmit(e) {
+  e.preventDefault();
+  const role = AppState.db.session.loginChoiceRole || 'resident';
+  const cloudOn = window.CondoCloud && window.CondoCloud.isCloudEnabled();
+
+  if (role === 'admin') {
+    const email = document.getElementById('loginEmailInput')?.value.trim().toLowerCase() || '';
+    const password = document.getElementById('loginPassInput')?.value || '';
+    if (!email || !password) {
+      showToast('Informe seu e-mail e senha.');
+      return;
+    }
+
+    if (cloudOn) {
+      AppState.authLoading = true;
+      renderAll();
+
+      const res = await window.CondoCloud.loginSyndicCloud({ email, password });
+      if (!res.ok) {
+        AppState.authLoading = false;
+        showToast('Erro no login: ' + res.error);
+        renderAll();
+        return;
+      }
+
+      const prof = res.profile;
+      const workspace = await window.CondoCloud.fetchSyndicWorkspaceCloud(prof.id);
+      AppState.authLoading = false;
+
+      if (workspace) {
+        AppState.db.condos = workspace.condos;
+        AppState.db.residents = workspace.residents;
+        AppState.db.boletos = workspace.boletos;
+        AppState.db.tickets = workspace.tickets;
+        AppState.db.inspections = workspace.inspections;
+        AppState.db.pendings = workspace.pendings;
+        AppState.db.documents = workspace.documents;
+        AppState.db.spaces = workspace.spaces;
+        AppState.db.notices = workspace.notices;
+      }
+
+      AppState.db.currentUser.admin = {
+        id: prof.id,
+        name: (prof.full_name || 'Gestor').split(' ')[0],
+        fullName: prof.full_name || email,
+        cpf: prof.cpf || '',
+        role: 'Síndico / Gestor',
+        email: prof.email || email,
+        phone: prof.phone || '',
+        dateLabel: getTodayLabel()
+      };
+      AppState.db.session.isLoggedIn = true;
+      AppState.db.session.activeRole = 'admin';
+      AppState.db.session.residentAuth = null;
+      AppState.viewMode = 'admin';
+      AppState.adminScreen = 'adm-dashboard';
+      window.CondoData.saveDB(AppState.db);
+
+      showToast(`Bem-vindo, ${AppState.db.currentUser.admin.name}!`);
+      renderAll();
+      return;
+    }
+
+    // Modo local
+    const acc = (AppState.db.syndicAccounts || []).find(a =>
+      (a.email === email || a.cpf === email) && a.password === password
+    );
+    if ((AppState.db.syndicAccounts || []).length > 0 && !acc) {
+      showToast('E-mail ou senha incorretos.');
+      return;
+    }
+
+    AppState.db.currentUser.admin = {
+      id: acc?.id || 'syn-local',
+      name: acc ? acc.fullName.split(' ')[0] : 'Gestor',
+      fullName: acc ? acc.fullName : email,
+      cpf: acc?.cpf || '',
+      role: 'Síndico / Gestor',
+      email,
+      phone: acc?.phone || '',
+      dateLabel: getTodayLabel()
+    };
+    AppState.db.session.isLoggedIn = true;
+    AppState.db.session.activeRole = 'admin';
+    AppState.viewMode = 'admin';
+    AppState.adminScreen = 'adm-dashboard';
+    window.CondoData.saveDB(AppState.db);
+
+    showToast(`Acesso liberado!`);
+    renderAll();
+    return;
+  }
+
+  // Login do Condômino / Inquilino (CPF + Senha)
+  const cpf = document.getElementById('loginCpfInput')?.value.trim() || '';
+  const password = document.getElementById('loginPassInput')?.value || '';
+  if (!cpf || !password) {
+    showToast('Informe seu CPF e senha.');
+    return;
+  }
+
+  if (cloudOn) {
+    AppState.authLoading = true;
+    renderAll();
+
+    const res = await window.CondoCloud.loginResidentCloud({ cpf, password });
+    AppState.authLoading = false;
+
+    if (!res.ok) {
+      showToast(res.error || 'CPF ou senha inválidos.');
+      renderAll();
+      return;
+    }
+
+    AppState.db.currentUser.resident = res.resident;
+    AppState.db.condos = res.condos || [];
+    AppState.db.boletos = res.boletos || [];
+    AppState.db.tickets = res.tickets || [];
+    AppState.db.documents = res.documents || [];
+    AppState.db.spaces = res.spaces || [];
+    AppState.db.notices = res.notices || [];
+    AppState.db.session.isLoggedIn = true;
+    AppState.db.session.activeRole = 'resident';
+    AppState.db.session.residentAuth = { cpf, password };
+    AppState.viewMode = 'resident';
+    AppState.residentScreen = 'res-home';
+    window.CondoData.saveDB(AppState.db);
+
+    showToast(`Bem-vindo, ${res.resident.name || 'Condômino'}!`);
+    renderAll();
+    return;
+  }
+
+  // Modo local: valida contra condôminos cadastrados pelo síndico
+  const cleanCpf = cpf.replace(/\D/g, '');
+  const resident = (AppState.db.residents || []).find(r =>
+    r.cpf.replace(/\D/g, '') === cleanCpf && r.password === password
+  );
+
+  if (!resident) {
+    showToast('CPF ou senha não encontrados. Cadastre o condômino no painel do Síndico primeiro.');
+    return;
+  }
+
+  AppState.db.currentUser.resident = {
+    id: resident.id,
+    name: resident.fullName.split(' ')[0],
+    fullName: resident.fullName,
+    cpf: resident.cpf,
+    email: resident.email || '',
+    unit: resident.unit,
+    condoId: resident.condoId,
+    condoName: resident.condoName
+  };
+  AppState.db.session.isLoggedIn = true;
+  AppState.db.session.activeRole = 'resident';
+  AppState.viewMode = 'resident';
+  AppState.residentScreen = 'res-home';
+  window.CondoData.saveDB(AppState.db);
+
+  showToast(`Bem-vindo, ${AppState.db.currentUser.resident.name}!`);
   renderAll();
 }
 
 function logoutSession() {
+  if (window.CondoCloud) {
+    window.CondoCloud.logoutCloud();
+  }
   AppState.db.session.isLoggedIn = false;
   AppState.db.session.activeRole = null;
+  AppState.db.session.residentAuth = null;
   AppState.activeModal = null;
   window.CondoData.saveDB(AppState.db);
   showToast('Você saiu da conta.');
@@ -180,8 +411,45 @@ function navigateAdmin(screen) {
   renderAll();
 }
 
+function openCloudConfigModal() {
+  const cfg = window.CondoCloud ? window.CondoCloud.getCloudConfig() : { url: '', anonKey: '' };
+  AppState.activeModal = {
+    title: 'Configurar Banco na Nuvem (Supabase)',
+    html: `
+      <p style="font-size:13px;color:#475569;line-height:1.5;margin-bottom:14px;">
+        Conecte seu projeto gratuito do <strong>Supabase</strong> para que o Síndico cadastre condomínios e moradores no computador e os condôminos acessem pelo celular.
+      </p>
+      <div class="form-group">
+        <label class="form-label">Supabase Project URL</label>
+        <input type="url" id="sbUrlInput" class="form-control" placeholder="https://seu-projeto.supabase.co" value="${cfg.url}" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Supabase Anon Public Key</label>
+        <input type="text" id="sbKeyInput" class="form-control" placeholder="eyJhbGciOi..." value="${cfg.anonKey}" />
+      </div>
+      <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;font-size:12px;color:#1e40af;margin-bottom:14px;">
+        Lembre-se de executar o arquivo <strong>supabase_schema.sql</strong> no SQL Editor do Supabase antes de testar.
+      </div>
+      <button class="btn-primary-blue" onclick="saveCloudConfigFromModal()">Salvar Conexão Supabase</button>
+    `
+  };
+  renderAll();
+}
+
+function saveCloudConfigFromModal() {
+  const url = document.getElementById('sbUrlInput')?.value.trim() || '';
+  const key = document.getElementById('sbKeyInput')?.value.trim() || '';
+  if (!url || !key) {
+    showToast('Informe a URL e a Anon Key do Supabase.');
+    return;
+  }
+  window.CondoCloud.saveCloudConfig(url, key);
+  closeModal();
+  showToast('Conexão Supabase salva! Agora você pode criar sua conta de Síndico.');
+}
+
 function clearAllData() {
-  if (!confirm('Deseja apagar todos os registros cadastrados e zerar o sistema?')) {
+  if (!confirm('Deseja apagar todos os registros locais cadastrados e zerar o sistema?')) {
     return;
   }
   const currentRole = AppState.viewMode;
@@ -197,9 +465,10 @@ function clearAllData() {
   AppState.activeInspectionId = null;
   AppState.draftPhotos = [];
   AppState.condosSearch = '';
+  AppState.condominosSearch = '';
   AppState.admTicketsSearch = '';
   AppState.activeModal = null;
-  showToast('Todos os dados foram limpos!');
+  showToast('Dados locais limpos!');
   renderAll();
 }
 
@@ -209,9 +478,11 @@ function clearAllData() {
 function renderAll() {
   const root = document.getElementById('appRoot');
   const activeEl = document.activeElement;
-  const preserveFocusId = activeEl && activeEl.id && (activeEl.id === 'condosSearchInput' || activeEl.id === 'admTicketsSearchInput')
-    ? activeEl.id
-    : null;
+  const preserveFocusId = activeEl && activeEl.id && (
+    activeEl.id === 'condosSearchInput' ||
+    activeEl.id === 'admTicketsSearchInput' ||
+    activeEl.id === 'condominosSearchInput'
+  ) ? activeEl.id : null;
   const selectionStart = preserveFocusId ? activeEl.selectionStart : null;
   const selectionEnd = preserveFocusId ? activeEl.selectionEnd : null;
 
@@ -219,7 +490,10 @@ function renderAll() {
 
   // 1) Se não estiver logado -> Mostra a Página de Login Web em Tela Cheia
   if (!isLoggedIn) {
-    root.innerHTML = renderWebLoginPage();
+    root.innerHTML = `
+      ${renderWebLoginPage()}
+      ${AppState.activeModal ? renderModal(AppState.activeModal) : ''}
+    `;
     return;
   }
 
@@ -229,6 +503,7 @@ function renderAll() {
   const residentSubtitle = [currentUser.unit, currentUser.condoName || AppState.db.condos[0]?.name]
     .filter(Boolean)
     .join(' · ') || 'Portal do Condômino';
+  const canSwitchPreview = !AppState.db.session.residentAuth;
 
   root.innerHTML = `
     <div class="web-app-layout">
@@ -254,9 +529,11 @@ function renderAll() {
             <span>${isRes ? residentSubtitle : currentUser.role}</span>
           </div>
 
-          <button class="sidebar-link" onclick="clearAllData()" style="color:#fca5a5;">
-            🗑️ Limpar Todos os Dados
-          </button>
+          ${!isRes ? `
+            <button class="sidebar-link" onclick="clearAllData()" style="color:#fca5a5;">
+              🗑️ Limpar Dados Locais
+            </button>
+          ` : ''}
 
           <button class="sidebar-link" onclick="logoutSession()">
             ${Icons.logout} Sair / Trocar Perfil
@@ -276,14 +553,16 @@ function renderAll() {
           </div>
 
           <div class="web-topbar-right">
-            <div class="role-pill-switch" title="Alternar visão para testar a integração">
-              <button class="role-pill-btn res ${isRes ? 'active' : ''}" onclick="switchProfileRole('resident')">
-                🏠 Visão Inquilino
-              </button>
-              <button class="role-pill-btn adm ${!isRes ? 'active' : ''}" onclick="switchProfileRole('admin')">
-                🏢 Visão Gestor
-              </button>
-            </div>
+            ${canSwitchPreview ? `
+              <div class="role-pill-switch" title="Alternar visão para testar a integração">
+                <button class="role-pill-btn res ${isRes ? 'active' : ''}" onclick="switchProfileRole('resident')">
+                  🏠 Visão Inquilino
+                </button>
+                <button class="role-pill-btn adm ${!isRes ? 'active' : ''}" onclick="switchProfileRole('admin')">
+                  🏢 Visão Gestor
+                </button>
+              </div>
+            ` : ''}
 
             <button class="btn-outline-sm" onclick="logoutSession()">
               ${Icons.logout} Sair
@@ -342,6 +621,7 @@ function renderAdminSidebarLinks() {
   const items = [
     ['adm-dashboard', Icons.home, 'Dashboard Geral'],
     ['adm-condominios', Icons.building, 'Condomínios'],
+    ['adm-condominos', Icons.users, 'Condôminos'],
     ['adm-agenda', Icons.calendar, 'Agenda de Vistorias'],
     ['adm-vistoria', Icons.clipboard, 'Executar Vistoria'],
     ['adm-pendencias', Icons.wrench, 'Pendências'],
@@ -374,9 +654,9 @@ function renderAdminMobileNav() {
   return `
     <button class="mobile-nav-btn ${s === 'adm-dashboard' ? 'active' : ''}" onclick="navigateAdmin('adm-dashboard')">${Icons.home}<span>Painel</span></button>
     <button class="mobile-nav-btn ${s === 'adm-condominios' ? 'active' : ''}" onclick="navigateAdmin('adm-condominios')">${Icons.building}<span>Prédios</span></button>
+    <button class="mobile-nav-btn ${s === 'adm-condominos' ? 'active' : ''}" onclick="navigateAdmin('adm-condominos')">${Icons.users}<span>Moradores</span></button>
     <button class="mobile-nav-btn ${s === 'adm-agenda' || s === 'adm-vistoria' ? 'active' : ''}" onclick="navigateAdmin('adm-agenda')">${Icons.clipboard}<span>Vistorias</span></button>
-    <button class="mobile-nav-btn ${s === 'adm-pendencias' ? 'active' : ''}" onclick="navigateAdmin('adm-pendencias')">${Icons.wrench}<span>Pendências</span></button>
-    <button class="mobile-nav-btn ${s === 'adm-chamados' || s === 'adm-relatorio' ? 'active' : ''}" onclick="navigateAdmin('adm-chamados')">${Icons.megaphone}<span>Chamados</span></button>
+    <button class="mobile-nav-btn ${s === 'adm-chamados' || s === 'adm-pendencias' ? 'active' : ''}" onclick="navigateAdmin('adm-chamados')">${Icons.megaphone}<span>Chamados</span></button>
   `;
 }
 
@@ -397,6 +677,7 @@ function getAdminPageHeading() {
   const map = {
     'adm-dashboard': 'Painel Executivo da Gestão',
     'adm-condominios': 'Condomínios Administrados',
+    'adm-condominos': 'Condôminos e Moradores',
     'adm-agenda': 'Agenda de Vistorias',
     'adm-vistoria': 'Execução de Vistoria e Checklist',
     'adm-pendencias': 'Controle de Pendências e Não-Conformidades',
@@ -407,11 +688,13 @@ function getAdminPageHeading() {
 }
 
 /* ==========================================================================
-   PÁGINA DE LOGIN INICIAL WEB (ENXUTA: APENAS CPF E SENHA)
+   PÁGINA DE LOGIN E CADASTRO DO SÍNDICO
    ========================================================================== */
 function renderWebLoginPage() {
   const role = AppState.db.session.loginChoiceRole || 'resident';
   const isRes = role === 'resident';
+  const authMode = !isRes && AppState.db.session.authMode === 'signup' ? 'signup' : 'login';
+  const cloudOn = window.CondoCloud && window.CondoCloud.isCloudEnabled();
 
   return `
     <div class="web-login-wrapper">
@@ -428,32 +711,43 @@ function renderWebLoginPage() {
         <div class="hero-middle">
           <h2>Uma plataforma, duas experiências integradas.</h2>
           <p>
-            Centralize a gestão condominial em um único sistema web. A equipe administrativa controla vistorias, checklists, pendências e manutenção, enquanto os moradores consultam boletos, reservam espaços e abrem chamados com transparência total.
+            O Síndico cria sua conta, cadastra seus condomínios e libera o acesso dos condôminos com CPF e senha. Cada morador acompanha boletos, comunicados, reservas e chamados direto do celular.
           </p>
 
           <div class="hero-pillars">
             <div class="hero-pillar-card">
-              <h4>🏢 Para o Gestor</h4>
-              <p>Dashboard executivo, vistorias com checklist e fotos, controle de pendências e geração de relatórios em PDF.</p>
+              <h4>🏢 Para o Síndico / Gestor</h4>
+              <p>Crie sua conta, cadastre seus condomínios, gerencie condôminos, vistorias, pendências e relatórios em PDF.</p>
             </div>
             <div class="hero-pillar-card">
-              <h4>🏠 Para o Inquilino</h4>
-              <p>Segunda via de boletos, controle de pendências financeiras, reserva de áreas comuns, documentos e abertura de chamados.</p>
+              <h4>🏠 Para o Condômino</h4>
+              <p>Acesse com o CPF e senha cadastrados pelo síndico para ver boletos, reservar áreas e abrir chamados.</p>
             </div>
           </div>
         </div>
 
-        <div style="font-size:12.5px;color:#64748b;">
-          © CondoGest — Plataforma Web de Gestão Condominial
+        <div style="font-size:12.5px;color:#64748b;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <span>© CondoGest — Plataforma Web de Gestão Condominial</span>
+          <button type="button" onclick="openCloudConfigModal()" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.16);color:${cloudOn ? '#6ee7b7' : '#fde68a'};padding:6px 12px;border-radius:8px;font-size:12px;cursor:pointer;">
+            ${cloudOn ? '☁️ Supabase Conectado' : '⚙️ Conectar Banco na Nuvem (Supabase)'}
+          </button>
         </div>
       </div>
 
-      <!-- Coluna Direita: Formulário de Acesso Enxuto (CPF + Senha) -->
+      <!-- Coluna Direita: Formulário de Acesso / Criação de Conta -->
       <div class="web-login-form-side">
         <div class="web-login-card">
-          <div style="text-align:center;margin-bottom:20px;">
-            <h2 style="font-size:22px;font-weight:800;">Acesse sua conta</h2>
-            <p style="font-size:13px;color:#94a3b8;margin-top:4px;">Selecione seu perfil e informe seu CPF e senha</p>
+          <div style="text-align:center;margin-bottom:18px;">
+            <h2 style="font-size:22px;font-weight:800;">
+              ${authMode === 'signup' ? 'Criar conta de Síndico' : 'Acesse sua conta'}
+            </h2>
+            <p style="font-size:13px;color:#94a3b8;margin-top:4px;">
+              ${isRes
+                ? 'Informe o CPF e senha cadastrados pelo seu síndico'
+                : (authMode === 'signup'
+                  ? 'Cadastre-se para gerenciar seus condomínios e moradores'
+                  : 'Entre com seu e-mail e senha de síndico/gestor')}
+            </p>
           </div>
 
           <div class="role-choice-grid">
@@ -470,28 +764,88 @@ function renderWebLoginPage() {
             </div>
           </div>
 
-          <form class="login-form-box" onsubmit="handleUnifiedLoginSubmit(event)">
-            <div class="input-with-icon">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              <input
-                type="text"
-                id="loginCpfInput"
-                placeholder="CPF (000.000.000-00)"
-                maxlength="14"
-                oninput="formatCPFMask(this)"
-                required
-              />
+          ${!isRes ? `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px;background:rgba(255,255,255,0.06);padding:4px;border-radius:10px;">
+              <button type="button" onclick="setAuthMode('login')" style="border:none;border-radius:8px;padding:8px;font-size:12.5px;font-weight:700;cursor:pointer;background:${authMode === 'login' ? '#2563eb' : 'transparent'};color:#fff;">
+                Já tenho conta
+              </button>
+              <button type="button" onclick="setAuthMode('signup')" style="border:none;border-radius:8px;padding:8px;font-size:12.5px;font-weight:700;cursor:pointer;background:${authMode === 'signup' ? '#2563eb' : 'transparent'};color:#fff;">
+                Criar conta
+              </button>
             </div>
+          ` : ''}
 
-            <div class="input-with-icon">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-              <input type="password" id="loginPassInput" placeholder="Senha" required />
-            </div>
+          ${isRes ? `
+            <form class="login-form-box" onsubmit="handleUnifiedLoginSubmit(event)">
+              <div class="input-with-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <input
+                  type="text"
+                  id="loginCpfInput"
+                  placeholder="CPF (000.000.000-00)"
+                  maxlength="14"
+                  oninput="formatCPFMask(this)"
+                  required
+                />
+              </div>
 
-            <button type="submit" class="btn-primary-blue" style="margin-top:6px;background:${isRes ? 'linear-gradient(180deg,#10b981,#059669)' : 'linear-gradient(180deg,#2563eb,#1d4ed8)'}">
-              Entrar como ${isRes ? 'Inquilino' : 'Gestor'}
-            </button>
-          </form>
+              <div class="input-with-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <input type="password" id="loginPassInput" placeholder="Senha de acesso" required />
+              </div>
+
+              <button type="submit" class="btn-primary-blue" ${AppState.authLoading ? 'disabled' : ''} style="margin-top:6px;background:linear-gradient(180deg,#10b981,#059669)">
+                ${AppState.authLoading ? 'Entrando...' : 'Entrar como Condômino'}
+              </button>
+            </form>
+          ` : authMode === 'login' ? `
+            <form class="login-form-box" onsubmit="handleUnifiedLoginSubmit(event)">
+              <div class="input-with-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                <input type="email" id="loginEmailInput" placeholder="E-mail do Síndico / Gestor" required />
+              </div>
+
+              <div class="input-with-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <input type="password" id="loginPassInput" placeholder="Senha" required />
+              </div>
+
+              <button type="submit" class="btn-primary-blue" ${AppState.authLoading ? 'disabled' : ''} style="margin-top:6px;background:linear-gradient(180deg,#2563eb,#1d4ed8)">
+                ${AppState.authLoading ? 'Entrando...' : 'Entrar como Gestor'}
+              </button>
+            </form>
+          ` : `
+            <form class="login-form-box" onsubmit="handleSyndicSignupSubmit(event)">
+              <div class="input-with-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <input type="text" id="signupNameInput" placeholder="Nome completo do Síndico" required />
+              </div>
+
+              <div class="input-with-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="6" y1="10" x2="18" y2="10"/></svg>
+                <input type="text" id="signupCpfInput" placeholder="CPF (000.000.000-00)" maxlength="14" oninput="formatCPFMask(this)" required />
+              </div>
+
+              <div class="input-with-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                <input type="email" id="signupEmailInput" placeholder="Seu melhor e-mail" required />
+              </div>
+
+              <div class="input-with-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                <input type="tel" id="signupPhoneInput" placeholder="Telefone / WhatsApp (opcional)" />
+              </div>
+
+              <div class="input-with-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <input type="password" id="signupPassInput" placeholder="Crie uma senha (mín. 6 caracteres)" minlength="6" required />
+              </div>
+
+              <button type="submit" class="btn-primary-blue" ${AppState.authLoading ? 'disabled' : ''} style="margin-top:6px;background:linear-gradient(180deg,#2563eb,#1d4ed8)">
+                ${AppState.authLoading ? 'Criando conta...' : 'Criar Conta de Síndico'}
+              </button>
+            </form>
+          `}
         </div>
       </div>
     </div>
@@ -897,6 +1251,58 @@ function submitNewResidentTicket(e) {
   AppState.db.pendings.unshift(newPending);
   window.CondoData.saveDB(AppState.db);
 
+  if (window.CondoCloud && window.CondoCloud.isCloudEnabled()) {
+    const resAuth = AppState.db.session.residentAuth;
+    const sb = window.CondoCloud.getSupabaseClient();
+    if (resAuth && sb) {
+      sb.rpc('resident_create_ticket', {
+        p_cpf: resAuth.cpf,
+        p_password: resAuth.password,
+        p_ticket_id: newTicket.id,
+        p_pending_id: newPending.id,
+        p_title: newTicket.title,
+        p_category: newTicket.category,
+        p_description: newTicket.description,
+        p_priority: newTicket.priority,
+        p_condo_name: newTicket.condoName,
+        p_unit: newTicket.unit,
+        p_author: newTicket.author,
+        p_date: newTicket.date,
+        p_short_date: newTicket.shortDate,
+        p_photos: newTicket.photos
+      }).catch(() => {});
+    } else {
+      syncAdminRow('tickets', {
+        id: newTicket.id,
+        title: newTicket.title,
+        category: newTicket.category,
+        description: newTicket.description,
+        date: newTicket.date,
+        short_date: newTicket.shortDate,
+        status: newTicket.status,
+        priority: newTicket.priority,
+        condo_name: newTicket.condoName,
+        unit: newTicket.unit,
+        author: newTicket.author,
+        visible_to_resident: newTicket.visibleToResident,
+        linked_pending_id: newTicket.linkedPendingId,
+        photos: newTicket.photos,
+        history: newTicket.history
+      });
+      syncAdminRow('pendings', {
+        id: newPending.id,
+        title: newPending.title,
+        subtitle: newPending.subtitle,
+        condo_name: newPending.condoName,
+        date: newPending.date,
+        priority: newPending.priority,
+        status: newPending.status,
+        origin: newPending.origin,
+        linked_ticket_id: newPending.linkedTicketId
+      });
+    }
+  }
+
   AppState.draftPhotos = [];
   AppState.residentScreen = 'res-meus-chamados';
   showToast(`Chamado ${newTicketId} enviado com sucesso!`);
@@ -1090,6 +1496,7 @@ function renderAdminViewport() {
   switch (AppState.adminScreen) {
     case 'adm-dashboard': return renderAdmDashboard();
     case 'adm-condominios': return renderAdmCondominios();
+    case 'adm-condominos': return renderAdmCondominos();
     case 'adm-agenda': return renderAdmAgenda();
     case 'adm-vistoria': return renderAdmVistoria();
     case 'adm-pendencias': return renderAdmPendencias();
@@ -1101,6 +1508,7 @@ function renderAdminViewport() {
 
 function renderAdmDashboard() {
   const totalCondos = AppState.db.condos.length;
+  const totalResidents = (AppState.db.residents || []).length;
   const totalUnits = AppState.db.condos.reduce((acc, c) => acc + Number(c.units || 0), 0);
   const totalInspections = AppState.db.inspections.length;
   const doneInspections = AppState.db.inspections.filter(i => i.status === 'Concluída').length;
@@ -1118,6 +1526,12 @@ function renderAdmDashboard() {
         <div class="kpi-top">🏢 Condomínios</div>
         <div class="kpi-number">${totalCondos}</div>
         <div class="kpi-sub pos">Gerenciar carteira →</div>
+      </div>
+
+      <div class="kpi-card" onclick="navigateAdmin('adm-condominos')">
+        <div class="kpi-top">👥 Condôminos</div>
+        <div class="kpi-number">${totalResidents}</div>
+        <div class="kpi-sub pos">Cadastrar moradores →</div>
       </div>
 
       <div class="kpi-card" onclick="navigateAdmin('adm-condominios')">
@@ -1172,6 +1586,7 @@ function renderAdmDashboard() {
 
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;">
       <button class="btn-outline-sm" style="padding:14px;" onclick="openNewCondoModal()">🏢 + Cadastrar Condomínio</button>
+      <button class="btn-outline-sm" style="padding:14px;" onclick="openNewResidentModal()">👥 + Cadastrar Condômino</button>
       <button class="btn-outline-sm" style="padding:14px;" onclick="openNewInspectionModal()">📋 + Agendar Vistoria</button>
       <button class="btn-outline-sm" style="padding:14px;" onclick="openNewPendingModal()">⚠️ + Registrar Pendência</button>
       <button class="btn-outline-sm" style="padding:14px;" onclick="openNewBoletoModal()">📄 + Emitir Boleto</button>
@@ -1238,6 +1653,88 @@ function renderAdmCondominios() {
                 </div>
               </div>
               <span class="status-badge ${c.status === 'Ativo' ? 'paid' : 'open'}">${c.status}</span>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `}
+  `;
+}
+
+function renderAdmCondominos() {
+  const residents = (AppState.db.residents || []).filter(r => {
+    const q = AppState.condominosSearch.toLowerCase();
+    const matchesSearch = !q ||
+      r.fullName.toLowerCase().includes(q) ||
+      r.cpf.toLowerCase().includes(q) ||
+      r.unit.toLowerCase().includes(q) ||
+      r.condoName.toLowerCase().includes(q);
+    if (!matchesSearch) return false;
+    if (AppState.condominosCondoFilter !== 'Todos') {
+      return r.condoId === AppState.condominosCondoFilter || r.condoName === AppState.condominosCondoFilter;
+    }
+    return true;
+  });
+
+  const hasCondos = AppState.db.condos.length > 0;
+
+  return `
+    <div class="section-header-row">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;flex:1;">
+        <input
+          id="condominosSearchInput"
+          type="text"
+          class="form-control"
+          style="max-width:300px;"
+          placeholder="🔍 Buscar morador, CPF ou unidade..."
+          value="${AppState.condominosSearch}"
+          oninput="AppState.condominosSearch = this.value; renderAll();"
+        />
+        ${hasCondos ? `
+          <select class="form-control" style="max-width:240px;" onchange="AppState.condominosCondoFilter = this.value; renderAll();">
+            <option value="Todos" ${AppState.condominosCondoFilter === 'Todos' ? 'selected' : ''}>Todos os condomínios (${(AppState.db.residents || []).length})</option>
+            ${AppState.db.condos.map(c => `
+              <option value="${c.id}" ${AppState.condominosCondoFilter === c.id ? 'selected' : ''}>${c.name}</option>
+            `).join('')}
+          </select>
+        ` : ''}
+      </div>
+
+      ${hasCondos ? `
+        <button class="btn-solid-sm" onclick="openNewResidentModal()">+ Cadastrar Condômino</button>
+      ` : `
+        <button class="btn-solid-sm" onclick="openNewCondoModal()">+ Cadastrar Condomínio Primeiro</button>
+      `}
+    </div>
+
+    ${!hasCondos ? `
+      <div class="empty-state-box">
+        <div class="empty-icon">🏢</div>
+        <h4>Cadastre um condomínio primeiro</h4>
+        <p>Para cadastrar seus condôminos e liberar o acesso deles, primeiro cadastre ao menos um condomínio.</p>
+        <button class="btn-solid-sm" onclick="openNewCondoModal()">+ Cadastrar Primeiro Condomínio</button>
+      </div>
+    ` : residents.length === 0 ? `
+      <div class="empty-state-box">
+        <div class="empty-icon">👥</div>
+        <h4>Nenhum condômino cadastrado</h4>
+        <p>Cadastre os moradores com CPF, unidade e senha inicial para que eles possam acessar o portal.</p>
+        <button class="btn-solid-sm" onclick="openNewResidentModal()">+ Cadastrar Condômino</button>
+      </div>
+    ` : `
+      <div class="cards-grid-list">
+        ${residents.map(r => `
+          <div class="app-card clickable" onclick="openResidentDetailModal('${r.id}')">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+              <div style="display:flex;align-items:center;gap:14px;">
+                <div class="shortcut-icon green" style="flex-shrink:0;">${Icons.users}</div>
+                <div>
+                  <h4 style="font-size:15px;font-weight:700;color:#0f172a;">${r.fullName}</h4>
+                  <p style="font-size:12.5px;color:#64748b;">CPF: ${r.cpf}${r.email ? ` · ${r.email}` : ''}</p>
+                  <p style="font-size:12.5px;font-weight:600;color:#334155;margin-top:3px;">🏢 ${r.condoName} · 🔑 ${r.unit}</p>
+                </div>
+              </div>
+              <span class="status-badge paid">${r.status || 'Ativo'}</span>
             </div>
           </div>
         `).join('')}
@@ -1692,7 +2189,8 @@ function renderModal(modalObj) {
   `;
 }
 
-function openNewBoletoModal() {
+function openNewBoletoModal(defaultUnit = '', defaultCpf = '', defaultCondo = '') {
+  const residents = AppState.db.residents || [];
   AppState.activeModal = {
     title: 'Emitir / Cadastrar Boleto',
     html: `
@@ -1700,9 +2198,18 @@ function openNewBoletoModal() {
         <label class="form-label">Mês de Referência / Descrição</label>
         <input type="text" id="newBolMonth" class="form-control" placeholder="Ex: Taxa Condominial - Mês Atual" />
       </div>
+      ${residents.length > 0 ? `
+        <div class="form-group">
+          <label class="form-label">Condômino / Unidade Cadastrada (opcional)</label>
+          <select id="newBolResidentSelect" class="form-control" onchange="const opt=this.options[this.selectedIndex]; if(opt.dataset.unit){document.getElementById('newBolUnit').value=opt.dataset.unit;}">
+            <option value="">Selecionar morador...</option>
+            ${residents.map(r => `<option value="${r.cpf}" data-unit="${r.unit}" data-condo="${r.condoName}" ${r.cpf === defaultCpf ? 'selected' : ''}>${r.fullName} — ${r.unit} (${r.condoName})</option>`).join('')}
+          </select>
+        </div>
+      ` : ''}
       <div class="form-group">
         <label class="form-label">Unidade</label>
-        <input type="text" id="newBolUnit" class="form-control" placeholder="Ex: Apto. 101 - Bloco A" value="${AppState.db.currentUser.resident.unit || ''}" />
+        <input type="text" id="newBolUnit" class="form-control" placeholder="Ex: Apto. 101 - Bloco A" value="${defaultUnit || AppState.db.currentUser.resident.unit || ''}" />
       </div>
       <div class="form-group">
         <label class="form-label">Data de Vencimento</label>
@@ -1720,6 +2227,7 @@ function openNewBoletoModal() {
           <option value="Pago">Pago</option>
         </select>
       </div>
+      <input type="hidden" id="newBolCondoHidden" value="${defaultCondo}" />
       <button class="btn-primary-blue" onclick="saveNewBoleto()">Salvar Boleto</button>
     `
   };
@@ -1728,6 +2236,10 @@ function openNewBoletoModal() {
 
 function saveNewBoleto() {
   const month = document.getElementById('newBolMonth').value.trim();
+  const resSelect = document.getElementById('newBolResidentSelect');
+  const selectedOpt = resSelect ? resSelect.options[resSelect.selectedIndex] : null;
+  const residentCpf = resSelect ? resSelect.value : '';
+  const condoName = (selectedOpt && selectedOpt.dataset.condo) || document.getElementById('newBolCondoHidden')?.value || AppState.db.condos[0]?.name || '';
   const unitInput = document.getElementById('newBolUnit').value.trim();
   const dueDate = document.getElementById('newBolDue').value.trim() || todayFormatted();
   const amount = parseFloat(document.getElementById('newBolAmount').value) || 0;
@@ -1737,12 +2249,10 @@ function saveNewBoleto() {
     return;
   }
 
-  if (unitInput && !AppState.db.currentUser.resident.unit) {
-    AppState.db.currentUser.resident.unit = unitInput;
-  }
-
-  AppState.db.boletos.unshift({
+  const newBol = {
     id: 'bol-' + Date.now(),
+    condoName,
+    residentCpf,
     month,
     type: 'Cobrança Condominial',
     dueDate,
@@ -1753,8 +2263,25 @@ function saveNewBoleto() {
     barcode: '10492 58963 13000 100043 00000 037523 7 ' + Math.floor(10000000000000 + Math.random() * 89999999999999),
     receiptId: status === 'Pago' ? 'COMP-' + Date.now() : null,
     breakdown: [{ label: month, value: amount }]
-  });
+  };
+
+  AppState.db.boletos.unshift(newBol);
   window.CondoData.saveDB(AppState.db);
+  syncAdminRow('boletos', {
+    id: newBol.id,
+    condo_name: newBol.condoName,
+    resident_cpf: newBol.residentCpf,
+    month: newBol.month,
+    type: newBol.type,
+    due_date: newBol.dueDate,
+    paid_date: newBol.paidDate,
+    amount: newBol.amount,
+    status: newBol.status,
+    unit: newBol.unit,
+    barcode: newBol.barcode,
+    receipt_id: newBol.receiptId,
+    breakdown: newBol.breakdown
+  });
   closeModal();
   showToast('Boleto cadastrado com sucesso!');
 }
@@ -1793,15 +2320,24 @@ function saveNewDocument() {
     return;
   }
 
-  AppState.db.documents.unshift({
+  const newDoc = {
     id: 'doc-' + Date.now(),
     title,
     category,
     size: 'PDF',
     updatedAt: todayFormatted(),
     summary
-  });
+  };
+  AppState.db.documents.unshift(newDoc);
   window.CondoData.saveDB(AppState.db);
+  syncAdminRow('documents', {
+    id: newDoc.id,
+    title: newDoc.title,
+    category: newDoc.category,
+    size: newDoc.size,
+    updated_at: newDoc.updatedAt,
+    summary: newDoc.summary
+  });
   closeModal();
   showToast('Documento publicado!');
 }
@@ -1837,15 +2373,24 @@ function saveNewSpace() {
     return;
   }
 
-  AppState.db.spaces.push({
+  const newSp = {
     id: 'sp-' + Date.now(),
     name,
     subtitle,
     fee,
     rules: 'Respeitar as normas de horário e limpeza do condomínio.',
     reservations: []
-  });
+  };
+  AppState.db.spaces.push(newSp);
   window.CondoData.saveDB(AppState.db);
+  syncAdminRow('spaces', {
+    id: newSp.id,
+    name: newSp.name,
+    subtitle: newSp.subtitle,
+    fee: newSp.fee,
+    rules: newSp.rules,
+    reservations: newSp.reservations
+  });
   closeModal();
   showToast(`Espaço "${name}" cadastrado!`);
 }
@@ -1881,14 +2426,22 @@ function saveNewNotice() {
     return;
   }
 
-  AppState.db.notices.unshift({
+  const newNotice = {
     id: 'not-' + Date.now(),
     title,
     dateLabel: todayFormatted(),
     category,
     content: content || title
-  });
+  };
+  AppState.db.notices.unshift(newNotice);
   window.CondoData.saveDB(AppState.db);
+  syncAdminRow('notices', {
+    id: newNotice.id,
+    title: newNotice.title,
+    date_label: newNotice.dateLabel,
+    category: newNotice.category,
+    content: newNotice.content
+  });
   closeModal();
   showToast('Comunicado publicado!');
 }
@@ -2086,6 +2639,36 @@ function paySingleBoleto(boletoId) {
     b.paidDate = todayFormatted();
     b.receiptId = 'COMP-' + Date.now();
     window.CondoData.saveDB(AppState.db);
+
+    if (window.CondoCloud && window.CondoCloud.isCloudEnabled()) {
+      const resAuth = AppState.db.session.residentAuth;
+      const sb = window.CondoCloud.getSupabaseClient();
+      if (resAuth && sb) {
+        sb.rpc('resident_pay_boleto', {
+          p_cpf: resAuth.cpf,
+          p_password: resAuth.password,
+          p_boleto_id: b.id,
+          p_paid_date: b.paidDate,
+          p_receipt_id: b.receiptId
+        }).catch(() => {});
+      } else {
+        syncAdminRow('boletos', {
+          id: b.id,
+          condo_name: b.condoName || '',
+          resident_cpf: b.residentCpf || '',
+          month: b.month,
+          type: b.type,
+          due_date: b.dueDate,
+          paid_date: b.paidDate,
+          amount: b.amount,
+          status: b.status,
+          unit: b.unit,
+          barcode: b.barcode,
+          receipt_id: b.receiptId,
+          breakdown: b.breakdown || []
+        });
+      }
+    }
   }
   closeModal();
   showToast('Boleto quitado com sucesso!');
@@ -2276,12 +2859,35 @@ function confirmSpaceReservation(spaceId) {
   }
 
   if (sp) {
-    sp.reservations.push({
+    const newReservation = {
       date: formatted,
       unit: unitVal,
       resident: user.fullName || 'Condômino'
-    });
+    };
+    sp.reservations.push(newReservation);
     window.CondoData.saveDB(AppState.db);
+
+    if (window.CondoCloud && window.CondoCloud.isCloudEnabled()) {
+      const resAuth = AppState.db.session.residentAuth;
+      const sb = window.CondoCloud.getSupabaseClient();
+      if (resAuth && sb) {
+        sb.rpc('resident_reserve_space', {
+          p_cpf: resAuth.cpf,
+          p_password: resAuth.password,
+          p_space_id: sp.id,
+          p_reservation: newReservation
+        }).catch(() => {});
+      } else {
+        syncAdminRow('spaces', {
+          id: sp.id,
+          name: sp.name,
+          subtitle: sp.subtitle,
+          fee: sp.fee,
+          rules: sp.rules,
+          reservations: sp.reservations
+        });
+      }
+    }
   }
   closeModal();
   showToast(`Reserva de ${sp.name} confirmada para ${formatted}!`);
@@ -2290,6 +2896,7 @@ function confirmSpaceReservation(spaceId) {
 function openCondoDetailModal(condoId) {
   const c = AppState.db.condos.find(x => x.id === condoId);
   if (!c) return;
+  const condoResCount = (AppState.db.residents || []).filter(r => r.condoId === c.id || r.condoName === c.name).length;
   AppState.activeModal = {
     title: c.name,
     html: `
@@ -2297,12 +2904,14 @@ function openCondoDetailModal(condoId) {
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;font-size:13px;">
         <div style="background:#f8fafc;padding:10px;border-radius:8px;">Unidades: <strong>${c.units}</strong></div>
         <div style="background:#f8fafc;padding:10px;border-radius:8px;">Síndico: <strong>${c.syndic}</strong></div>
+        <div style="background:#f8fafc;padding:10px;border-radius:8px;">Condôminos: <strong>${condoResCount}</strong></div>
         <div style="background:#f8fafc;padding:10px;border-radius:8px;">Status: <strong>${c.status}</strong></div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        <button class="btn-outline-sm" onclick="closeModal(); openNewInspectionModal('${c.name}');">Agendar Vistoria</button>
-        <button class="btn-solid-sm" style="background:#dc2626;" onclick="deleteCondo('${c.id}')">Excluir Condomínio</button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+        <button class="btn-solid-sm" onclick="closeModal(); openNewResidentModal('${c.id}');">👥 + Condômino</button>
+        <button class="btn-outline-sm" onclick="closeModal(); openNewInspectionModal('${c.name}');">📋 Agendar Vistoria</button>
       </div>
+      <button class="btn-solid-sm" style="background:#dc2626;width:100%;" onclick="deleteCondo('${c.id}')">Excluir Condomínio</button>
     `
   };
   renderAll();
@@ -2310,7 +2919,9 @@ function openCondoDetailModal(condoId) {
 
 function deleteCondo(condoId) {
   AppState.db.condos = AppState.db.condos.filter(c => c.id !== condoId);
+  AppState.db.residents = (AppState.db.residents || []).filter(r => r.condoId !== condoId);
   window.CondoData.saveDB(AppState.db);
+  syncDeleteAdminRow('condos', condoId);
   closeModal();
   showToast('Condomínio removido.');
 }
@@ -2351,7 +2962,7 @@ function saveNewCondo() {
     return;
   }
 
-  AppState.db.condos.unshift({
+  const newCondo = {
     id: 'condo-' + Date.now(),
     name,
     city,
@@ -2360,10 +2971,161 @@ function saveNewCondo() {
     status: 'Ativo',
     syndic,
     conformity: 100
+  };
+  AppState.db.condos.unshift(newCondo);
+  window.CondoData.saveDB(AppState.db);
+  syncAdminRow('condos', {
+    id: newCondo.id,
+    name: newCondo.name,
+    city: newCondo.city,
+    address: newCondo.address,
+    units: newCondo.units,
+    syndic: newCondo.syndic,
+    status: newCondo.status,
+    conformity: newCondo.conformity
+  });
+  closeModal();
+  showToast(`Condomínio "${name}" cadastrado!`);
+}
+
+function openNewResidentModal(defaultCondoId = '') {
+  const condos = AppState.db.condos || [];
+  if (condos.length === 0) {
+    showToast('Cadastre um condomínio primeiro antes de adicionar condôminos.');
+    openNewCondoModal();
+    return;
+  }
+
+  AppState.activeModal = {
+    title: 'Cadastrar Condômino',
+    html: `
+      <div class="form-group">
+        <label class="form-label">Condomínio</label>
+        <select id="newResCondo" class="form-control">
+          ${condos.map(c => `<option value="${c.id}" ${c.id === defaultCondoId ? 'selected' : ''}>${c.name}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Nome Completo do Morador</label>
+        <input type="text" id="newResName" class="form-control" placeholder="Ex: Maria da Silva" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">CPF (será usado para login do morador)</label>
+        <input type="text" id="newResCpf" class="form-control" placeholder="000.000.000-00" maxlength="14" oninput="formatCPFMask(this)" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Unidade / Apartamento</label>
+        <input type="text" id="newResUnit" class="form-control" placeholder="Ex: Apto. 101 - Torre A" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">E-mail (opcional)</label>
+        <input type="email" id="newResEmail" class="form-control" placeholder="morador@email.com" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Senha Inicial de Acesso</label>
+        <input type="password" id="newResPass" class="form-control" placeholder="Mínimo 4 caracteres" />
+      </div>
+      <button class="btn-primary-blue" onclick="saveNewResident()">Cadastrar Condômino</button>
+    `
+  };
+  renderAll();
+}
+
+async function saveNewResident() {
+  const condoId = document.getElementById('newResCondo')?.value || '';
+  const condo = AppState.db.condos.find(c => c.id === condoId);
+  const fullName = document.getElementById('newResName')?.value.trim() || '';
+  const cpf = document.getElementById('newResCpf')?.value.trim() || '';
+  const unit = document.getElementById('newResUnit')?.value.trim() || '';
+  const email = document.getElementById('newResEmail')?.value.trim() || '';
+  const password = document.getElementById('newResPass')?.value || '';
+
+  if (!condo || !fullName || !cpf || !unit || password.length < 4) {
+    showToast('Preencha condomínio, nome, CPF, unidade e senha (mín. 4 caracteres).');
+    return;
+  }
+
+  const cleanCpf = cpf.replace(/\D/g, '');
+  if ((AppState.db.residents || []).some(r => r.cpf.replace(/\D/g, '') === cleanCpf)) {
+    showToast('Já existe um condômino cadastrado com este CPF.');
+    return;
+  }
+
+  const newId = 'res-' + Date.now();
+  if (window.CondoCloud && window.CondoCloud.isCloudEnabled() && AppState.db.currentUser.admin?.id) {
+    const cloudRes = await window.CondoCloud.createResidentCloud({
+      id: newId,
+      condoId: condo.id,
+      condoName: condo.name,
+      fullName,
+      cpf,
+      email,
+      unit,
+      password
+    });
+    if (!cloudRes.ok) {
+      showToast('Erro ao salvar condômino na nuvem: ' + cloudRes.error);
+      return;
+    }
+  }
+
+  AppState.db.residents.unshift({
+    id: newId,
+    condoId: condo.id,
+    condoName: condo.name,
+    fullName,
+    cpf,
+    email,
+    unit,
+    password,
+    status: 'Ativo'
   });
   window.CondoData.saveDB(AppState.db);
   closeModal();
-  showToast(`Condomínio "${name}" cadastrado!`);
+  showToast(`Condômino "${fullName}" cadastrado!`);
+}
+
+function openResidentDetailModal(resId) {
+  const r = (AppState.db.residents || []).find(x => x.id === resId);
+  if (!r) return;
+  AppState.activeModal = {
+    title: r.fullName,
+    html: `
+      <div style="display:grid;gap:8px;margin-bottom:16px;font-size:13px;">
+        <div style="background:#f8fafc;padding:10px;border-radius:8px;">🏢 Condomínio: <strong>${r.condoName}</strong></div>
+        <div style="background:#f8fafc;padding:10px;border-radius:8px;">🔑 Unidade: <strong>${r.unit}</strong></div>
+        <div style="background:#f8fafc;padding:10px;border-radius:8px;">🪪 CPF (Login): <strong>${r.cpf}</strong></div>
+        ${r.email ? `<div style="background:#f8fafc;padding:10px;border-radius:8px;">✉️ E-mail: <strong>${r.email}</strong></div>` : ''}
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <button class="btn-outline-sm" onclick="closeModal(); openNewBoletoModal('${r.unit}', '${r.cpf}', '${r.condoName}');">📄 Lançar Boleto</button>
+        <button class="btn-solid-sm" style="background:#dc2626;" onclick="deleteResident('${r.id}')">Excluir Morador</button>
+      </div>
+    `
+  };
+  renderAll();
+}
+
+function deleteResident(resId) {
+  AppState.db.residents = (AppState.db.residents || []).filter(r => r.id !== resId);
+  window.CondoData.saveDB(AppState.db);
+  if (window.CondoCloud && window.CondoCloud.isCloudEnabled()) {
+    window.CondoCloud.deleteResidentCloud(resId);
+  }
+  closeModal();
+  showToast('Condômino removido.');
+}
+
+function syncAdminRow(table, row) {
+  const syndicId = AppState.db.currentUser.admin?.id;
+  if (!syndicId || !window.CondoCloud || !window.CondoCloud.isCloudEnabled()) return;
+  window.CondoCloud.upsertRowCloud(table, { ...row, syndic_id: syndicId });
+}
+
+function syncDeleteAdminRow(table, id) {
+  const syndicId = AppState.db.currentUser.admin?.id;
+  if (!syndicId || !window.CondoCloud || !window.CondoCloud.isCloudEnabled()) return;
+  window.CondoCloud.deleteRowCloud(table, id);
 }
 
 function openNewInspectionModal(defaultCondo = '') {
@@ -2427,6 +3189,18 @@ function saveNewInspection() {
   AppState.db.inspections.unshift(newIns);
   AppState.activeInspectionId = newIns.id;
   window.CondoData.saveDB(AppState.db);
+  syncAdminRow('inspections', {
+    id: newIns.id,
+    condo_name: newIns.condoName,
+    type: newIns.type,
+    date: newIns.date,
+    time: newIns.time,
+    status: newIns.status,
+    inspector: newIns.inspector,
+    observations: newIns.observations,
+    photos: newIns.photos,
+    checklist: newIns.checklist
+  });
   closeModal();
   showToast(`Vistoria em ${condoName} agendada!`);
 }
@@ -2480,7 +3254,7 @@ function saveAdminNewTicket() {
 
   const today = todayFormatted();
   const id = `#CH-${1000 + AppState.db.tickets.length + 1}`;
-  AppState.db.tickets.unshift({
+  const newTicket = {
     id,
     title,
     category: 'Manutenção Predial',
@@ -2496,8 +3270,26 @@ function saveAdminNewTicket() {
     linkedPendingId: null,
     photos: [],
     history: [{ date: today, text: 'Chamado aberto pelo Gestor.' }]
-  });
+  };
+  AppState.db.tickets.unshift(newTicket);
   window.CondoData.saveDB(AppState.db);
+  syncAdminRow('tickets', {
+    id: newTicket.id,
+    title: newTicket.title,
+    category: newTicket.category,
+    description: newTicket.description,
+    date: newTicket.date,
+    short_date: newTicket.shortDate,
+    status: newTicket.status,
+    priority: newTicket.priority,
+    condo_name: newTicket.condoName,
+    unit: newTicket.unit,
+    author: newTicket.author,
+    visible_to_resident: newTicket.visibleToResident,
+    linked_pending_id: newTicket.linkedPendingId,
+    photos: newTicket.photos,
+    history: newTicket.history
+  });
   closeModal();
   showToast(`Chamado ${id} registrado!`);
 }
@@ -2509,9 +3301,32 @@ function exportInspectionReportPDF() {
   }, 400);
 }
 
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
   if (AppState.db.session && AppState.db.session.isLoggedIn && AppState.db.session.activeRole) {
     AppState.viewMode = AppState.db.session.activeRole;
   }
   renderAll();
+
+  if (
+    window.CondoCloud &&
+    window.CondoCloud.isCloudEnabled() &&
+    AppState.db.session?.isLoggedIn &&
+    AppState.db.session?.activeRole === 'admin' &&
+    AppState.db.currentUser.admin?.id
+  ) {
+    const workspace = await window.CondoCloud.fetchSyndicWorkspaceCloud(AppState.db.currentUser.admin.id);
+    if (workspace) {
+      AppState.db.condos = workspace.condos;
+      AppState.db.residents = workspace.residents;
+      AppState.db.boletos = workspace.boletos;
+      AppState.db.tickets = workspace.tickets;
+      AppState.db.inspections = workspace.inspections;
+      AppState.db.pendings = workspace.pendings;
+      AppState.db.documents = workspace.documents;
+      AppState.db.spaces = workspace.spaces;
+      AppState.db.notices = workspace.notices;
+      window.CondoData.saveDB(AppState.db);
+      renderAll();
+    }
+  }
 });
