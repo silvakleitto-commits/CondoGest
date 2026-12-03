@@ -21,6 +21,9 @@ const AppState = {
   calendarYear: new Date().getFullYear(),
   calendarMonth: new Date().getMonth(),
   calendarSpaceFilter: 'ALL',
+  resReportStart: new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10),
+  resReportEnd: new Date().toISOString().slice(0, 10),
+  resReportError: '',
 
   condosTab: 'Todos',
   condosSearch: '',
@@ -627,6 +630,7 @@ function renderResidentSidebarLinks() {
   if (hasSpaces) {
     items.push(['res-reservas', Icons.calendar, 'Reserva de Área Comum']);
   }
+  items.push(['res-vistorias', Icons.clipboard, 'Relatórios de Vistorias']);
   return `
     <div class="sidebar-section-label">Menu do Condômino</div>
     ${items.map(([id, icon, label]) => `
@@ -667,7 +671,7 @@ function renderResidentMobileNav() {
     <button class="mobile-nav-btn ${s === 'res-novo-chamado' ? 'active' : ''}" onclick="navigateResident('res-novo-chamado')">${Icons.wrench}<span>Abrir</span></button>
     <button class="mobile-nav-btn ${s === 'res-meus-chamados' ? 'active' : ''}" onclick="navigateResident('res-meus-chamados')">${Icons.clipboard}<span>Chamados</span></button>
     ${hasSpaces ? `<button class="mobile-nav-btn ${s === 'res-reservas' ? 'active' : ''}" onclick="navigateResident('res-reservas')">${Icons.calendar}<span>Reservas</span></button>` : ''}
-    <button class="mobile-nav-btn ${s === 'res-documentos' ? 'active' : ''}" onclick="navigateResident('res-documentos')">${Icons.doc}<span>Docs</span></button>
+    <button class="mobile-nav-btn ${s === 'res-vistorias' ? 'active' : ''}" onclick="navigateResident('res-vistorias')">${Icons.doc}<span>Vistorias</span></button>
   `;
 }
 
@@ -688,7 +692,8 @@ function getResidentPageHeading() {
     'res-novo-chamado': 'Abrir Novo Chamado',
     'res-meus-chamados': 'Meus Chamados e Solicitações',
     'res-documentos': 'Documentos do Condomínio',
-    'res-reservas': 'Reserva de Área Comum'
+    'res-reservas': 'Reserva de Área Comum',
+    'res-vistorias': 'Relatórios de Vistorias'
   };
   return map[AppState.residentScreen] || 'Portal do Condômino';
 }
@@ -886,6 +891,7 @@ function renderResidentViewport() {
     case 'res-meus-chamados': return renderResMeusChamados();
     case 'res-documentos': return renderResDocumentos();
     case 'res-reservas': return getResidentAvailableSpaces().length > 0 ? renderResReservas() : renderResHome();
+    case 'res-vistorias': return renderResVistorias();
     default: return renderResHome();
   }
 }
@@ -906,7 +912,7 @@ function renderResHome() {
         <div class="shortcut-icon amber">${Icons.clipboard}</div>
         <span>Meus Chamados</span>
       </div>
-      <div class="shortcut-card" onclick="navigateResident('res-documentos')">
+      <div class="shortcut-card" onclick="navigateResident('res-vistorias')">
         <div class="shortcut-icon purple">${Icons.doc}</div>
         <span>Relatórios de Vistoria</span>
       </div>
@@ -1474,6 +1480,199 @@ function renderResReservas() {
         </div>
       `).join('')}
     </div>
+  `;
+}
+
+function parseInspectionDate(dateStr) {
+  if (!dateStr) return null;
+  const s = String(dateStr).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    const [y, m, d] = s.slice(0, 10).split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(s)) {
+    const [d, m, y] = s.slice(0, 10).split('/').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  const dt = new Date(s);
+  return isNaN(dt.getTime()) ? null : new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+}
+
+function validateResReportRange(startIso, endIso) {
+  if (!startIso || !endIso) return 'Selecione a data inicial e a data final.';
+  const start = parseInspectionDate(startIso);
+  const end = parseInspectionDate(endIso);
+  if (!start || !end) return 'Datas inválidas.';
+  if (end < start) return 'A data final deve ser igual ou posterior à data inicial.';
+  const maxEnd = new Date(start.getFullYear() + 1, start.getMonth(), start.getDate());
+  if (end > maxEnd) {
+    return 'O período máximo permitido para o relatório de vistorias é de 12 meses.';
+  }
+  return '';
+}
+
+function setResReportPreset(months) {
+  const end = new Date();
+  const start = new Date(end.getFullYear(), end.getMonth() - months, end.getDate());
+  const toIso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  AppState.resReportStart = toIso(start);
+  AppState.resReportEnd = toIso(end);
+  AppState.resReportError = '';
+  renderAll();
+}
+
+function applyResReportRange() {
+  const startIso = document.getElementById('resReportStartInput')?.value || AppState.resReportStart;
+  const endIso = document.getElementById('resReportEndInput')?.value || AppState.resReportEnd;
+  AppState.resReportStart = startIso;
+  AppState.resReportEnd = endIso;
+  AppState.resReportError = validateResReportRange(startIso, endIso);
+  if (AppState.resReportError) {
+    showToast(AppState.resReportError);
+  } else {
+    showToast('Relatório atualizado para o período selecionado!');
+  }
+  renderAll();
+}
+
+function renderResVistorias() {
+  const user = AppState.db.currentUser.resident || {};
+  const userCondo = (user.condoName || '').trim().toLowerCase();
+  const startIso = AppState.resReportStart || '';
+  const endIso = AppState.resReportEnd || '';
+  const rangeError = AppState.resReportError || validateResReportRange(startIso, endIso);
+
+  const startDt = parseInspectionDate(startIso);
+  const endDt = parseInspectionDate(endIso);
+
+  const condoInspections = (AppState.db.inspections || []).filter(ins => {
+    if (!userCondo) return true;
+    return (ins.condoName || '').trim().toLowerCase() === userCondo;
+  });
+
+  const filtered = rangeError ? [] : condoInspections.filter(ins => {
+    const dt = parseInspectionDate(ins.date);
+    if (!dt || !startDt || !endDt) return false;
+    return dt >= startDt && dt <= endDt;
+  });
+
+  const doneCount = filtered.filter(i => i.status === 'Concluída').length;
+  let sumConf = 0;
+  filtered.forEach(ins => {
+    const total = (ins.checklist || []).length;
+    const checked = (ins.checklist || []).filter(c => c.checked).length;
+    sumConf += total > 0 ? Math.round((checked / total) * 100) : 0;
+  });
+  const avgConformity = filtered.length > 0 ? Math.round(sumConf / filtered.length) : 0;
+
+  return `
+    <div class="app-card" style="margin-bottom:20px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:14px;">
+        <div>
+          <h3 style="font-size:16px;font-weight:800;color:#0f172a;margin:0 0 4px;">Gerar Relatório de Vistorias</h3>
+          <p style="font-size:12.5px;color:#64748b;margin:0;">Escolha o intervalo de datas desejado (máximo de 12 meses) para consultar ou exportar em PDF.</p>
+        </div>
+        ${!rangeError && filtered.length > 0 ? `
+          <button class="btn-solid-sm" onclick="exportInspectionReportPDF()">📄 Exportar / Imprimir PDF</button>
+        ` : ''}
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+        <button class="filter-pill" onclick="setResReportPreset(1)">Último 1 mês</button>
+        <button class="filter-pill" onclick="setResReportPreset(3)">Últimos 3 meses</button>
+        <button class="filter-pill" onclick="setResReportPreset(6)">Últimos 6 meses</button>
+        <button class="filter-pill" onclick="setResReportPreset(12)">Últimos 12 meses</button>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;align-items:end;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Data Inicial</label>
+          <input type="date" id="resReportStartInput" class="form-control" value="${escapeAttr(startIso)}" />
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Data Final (máx. 12 meses)</label>
+          <input type="date" id="resReportEndInput" class="form-control" value="${escapeAttr(endIso)}" />
+        </div>
+        <div>
+          <button class="btn-primary-blue" style="width:100%;" onclick="applyResReportRange()">Gerar Relatório</button>
+        </div>
+      </div>
+
+      ${rangeError ? `
+        <div style="margin-top:12px;padding:10px 14px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:13px;font-weight:600;">
+          ⚠️ ${rangeError}
+        </div>
+      ` : ''}
+    </div>
+
+    ${!rangeError ? `
+      <div class="kpi-grid-2x3" style="margin-bottom:20px;">
+        <div class="kpi-card">
+          <div class="kpi-top">📋 Vistorias no Período</div>
+          <div class="kpi-number">${filtered.length}</div>
+          <div class="kpi-sub">${user.condoName || 'Seu condomínio'}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top">✓ Concluídas</div>
+          <div class="kpi-number" style="color:#059669;">${doneCount}</div>
+          <div class="kpi-sub">De ${filtered.length} registrada(s)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top">📊 Conformidade Média</div>
+          <div class="kpi-number" style="color:#2563eb;">${avgConformity}%</div>
+          <div class="kpi-sub">Itens verificados</div>
+        </div>
+      </div>
+
+      ${filtered.length === 0 ? `
+        <div class="empty-state-box">
+          <div class="empty-icon">📑</div>
+          <h4>Nenhuma vistoria encontrada neste período</h4>
+          <p>Não há registros de vistorias entre ${startIso.split('-').reverse().join('/')} e ${endIso.split('-').reverse().join('/')}.</p>
+        </div>
+      ` : `
+        <div class="cards-grid-list">
+          ${filtered.map(ins => {
+            const total = (ins.checklist || []).length;
+            const checked = (ins.checklist || []).filter(c => c.checked).length;
+            const conf = total > 0 ? Math.round((checked / total) * 100) : 0;
+            const confColor = conf >= 80 ? '#059669' : conf >= 50 ? '#d97706' : '#dc2626';
+            return `
+              <div class="app-card">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+                  <div>
+                    <h4 style="font-size:15px;font-weight:800;color:#0f172a;margin:0;">${ins.type}</h4>
+                    <p style="font-size:12.5px;color:#64748b;margin:3px 0 0;">${ins.condoName} · ${ins.date} às ${ins.time || '09:00'} · Resp.: ${ins.inspector || 'Gestor'}</p>
+                  </div>
+                  <div style="display:flex;gap:8px;align-items:center;">
+                    <span class="status-badge ${ins.status === 'Concluída' ? 'paid' : 'open'}">${ins.status}</span>
+                    <span style="font-size:13px;font-weight:800;color:${confColor};">${conf}% conforme</span>
+                  </div>
+                </div>
+
+                ${ins.observations ? `
+                  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;font-size:13px;color:#334155;margin-bottom:10px;">
+                    <strong>Observações:</strong> ${ins.observations}
+                  </div>
+                ` : ''}
+
+                <div style="font-size:12.5px;color:#475569;margin-bottom:${(ins.photos || []).length > 0 ? '10px' : '0'};">
+                  ✓ ${checked} de ${total} itens verificados no checklist · 📷 ${(ins.photos || []).length} foto(s)
+                </div>
+
+                ${(ins.photos || []).length > 0 ? `
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    ${ins.photos.map(p => p.imageData ? `
+                      <img src="${p.imageData}" alt="${escapeAttr(p.caption || 'Foto')}" onclick="openPhotoZoomModal('${p.imageData}', '${escapeAttr(p.caption || ins.type)}')" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;cursor:pointer;" />
+                    ` : '').join('')}
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    ` : ''}
   `;
 }
 
