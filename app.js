@@ -877,27 +877,24 @@ function renderResHome() {
   return `
     <div class="section-header-row">
       <h3>Serviços do Condomínio</h3>
-      <button class="btn-solid-sm" onclick="navigateResident('res-novo-chamado')">
-        + Abrir novo chamado / ocorrência
-      </button>
     </div>
 
     <div class="shortcut-grid">
-      <div class="shortcut-card" onclick="AppState.reservasTab='Reservas'; navigateResident('res-reservas')">
-        <div class="shortcut-icon green">${Icons.calendar}</div>
-        <span>Reservas</span>
+      <div class="shortcut-card" onclick="navigateResident('res-novo-chamado')">
+        <div class="shortcut-icon blue">${Icons.wrench}</div>
+        <span>Abrir Novo Chamado</span>
       </div>
       <div class="shortcut-card" onclick="navigateResident('res-meus-chamados')">
-        <div class="shortcut-icon amber">${Icons.wrench}</div>
+        <div class="shortcut-icon amber">${Icons.clipboard}</div>
         <span>Meus Chamados</span>
       </div>
       <div class="shortcut-card" onclick="navigateResident('res-documentos')">
         <div class="shortcut-icon purple">${Icons.doc}</div>
-        <span>Documentos</span>
+        <span>Relatórios de Vistoria</span>
       </div>
-      <div class="shortcut-card" onclick="AppState.reservasTab='Comunicados'; navigateResident('res-reservas')">
-        <div class="shortcut-icon red">${Icons.megaphone}</div>
-        <span>Comunicados</span>
+      <div class="shortcut-card" onclick="AppState.reservasTab='Reservas'; navigateResident('res-reservas')">
+        <div class="shortcut-icon green">${Icons.calendar}</div>
+        <span>Reserva de Área Comum</span>
       </div>
     </div>
 
