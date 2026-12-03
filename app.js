@@ -18,6 +18,9 @@ const AppState = {
   myTicketsTab: 'Todos',
   docsTab: 'Regulamentos',
   reservasTab: 'Reservas',
+  calendarYear: new Date().getFullYear(),
+  calendarMonth: new Date().getMonth(),
+  calendarSpaceFilter: 'ALL',
 
   condosTab: 'Todos',
   condosSearch: '',
@@ -602,15 +605,28 @@ function renderAll() {
   }
 }
 
+function getResidentAvailableSpaces() {
+  const user = AppState.db.currentUser.resident || {};
+  const userCondo = (user.condoName || '').trim().toLowerCase();
+  return (AppState.db.spaces || []).filter(sp => {
+    if (!sp.condoName || sp.condoName === 'Todos') return true;
+    if (!userCondo) return true;
+    return sp.condoName.trim().toLowerCase() === userCondo;
+  });
+}
+
 function renderResidentSidebarLinks() {
   const s = AppState.residentScreen;
+  const hasSpaces = getResidentAvailableSpaces().length > 0;
   const items = [
     ['res-home', Icons.home, 'Página Inicial'],
     ['res-novo-chamado', Icons.wrench, 'Abrir Chamado'],
     ['res-meus-chamados', Icons.clipboard, 'Meus Chamados'],
-    ['res-documentos', Icons.doc, 'Documentos'],
-    ['res-reservas', Icons.calendar, 'Reservas e Comunicados']
+    ['res-documentos', Icons.doc, 'Documentos']
   ];
+  if (hasSpaces) {
+    items.push(['res-reservas', Icons.calendar, 'Reserva de Área Comum']);
+  }
   return `
     <div class="sidebar-section-label">Menu do Condômino</div>
     ${items.map(([id, icon, label]) => `
@@ -645,11 +661,12 @@ function renderAdminSidebarLinks() {
 
 function renderResidentMobileNav() {
   const s = AppState.residentScreen;
+  const hasSpaces = getResidentAvailableSpaces().length > 0;
   return `
     <button class="mobile-nav-btn ${s === 'res-home' ? 'active' : ''}" onclick="navigateResident('res-home')">${Icons.home}<span>Início</span></button>
     <button class="mobile-nav-btn ${s === 'res-novo-chamado' ? 'active' : ''}" onclick="navigateResident('res-novo-chamado')">${Icons.wrench}<span>Abrir</span></button>
     <button class="mobile-nav-btn ${s === 'res-meus-chamados' ? 'active' : ''}" onclick="navigateResident('res-meus-chamados')">${Icons.clipboard}<span>Chamados</span></button>
-    <button class="mobile-nav-btn ${s === 'res-reservas' ? 'active' : ''}" onclick="navigateResident('res-reservas')">${Icons.calendar}<span>Reservas</span></button>
+    ${hasSpaces ? `<button class="mobile-nav-btn ${s === 'res-reservas' ? 'active' : ''}" onclick="navigateResident('res-reservas')">${Icons.calendar}<span>Reservas</span></button>` : ''}
     <button class="mobile-nav-btn ${s === 'res-documentos' ? 'active' : ''}" onclick="navigateResident('res-documentos')">${Icons.doc}<span>Docs</span></button>
   `;
 }
@@ -671,7 +688,7 @@ function getResidentPageHeading() {
     'res-novo-chamado': 'Abrir Novo Chamado',
     'res-meus-chamados': 'Meus Chamados e Solicitações',
     'res-documentos': 'Documentos do Condomínio',
-    'res-reservas': 'Reservas de Espaços e Comunicados'
+    'res-reservas': 'Reserva de Área Comum'
   };
   return map[AppState.residentScreen] || 'Portal do Condômino';
 }
@@ -868,12 +885,13 @@ function renderResidentViewport() {
     case 'res-novo-chamado': return renderResNovoChamado();
     case 'res-meus-chamados': return renderResMeusChamados();
     case 'res-documentos': return renderResDocumentos();
-    case 'res-reservas': return renderResReservas();
+    case 'res-reservas': return getResidentAvailableSpaces().length > 0 ? renderResReservas() : renderResHome();
     default: return renderResHome();
   }
 }
 
 function renderResHome() {
+  const hasSpaces = getResidentAvailableSpaces().length > 0;
   return `
     <div class="section-header-row">
       <h3>Serviços do Condomínio</h3>
@@ -892,15 +910,16 @@ function renderResHome() {
         <div class="shortcut-icon purple">${Icons.doc}</div>
         <span>Relatórios de Vistoria</span>
       </div>
-      <div class="shortcut-card" onclick="AppState.reservasTab='Reservas'; navigateResident('res-reservas')">
-        <div class="shortcut-icon green">${Icons.calendar}</div>
-        <span>Reserva de Área Comum</span>
-      </div>
+      ${hasSpaces ? `
+        <div class="shortcut-card" onclick="navigateResident('res-reservas')">
+          <div class="shortcut-icon green">${Icons.calendar}</div>
+          <span>Reserva de Área Comum</span>
+        </div>
+      ` : ''}
     </div>
 
     <div class="section-header-row">
       <h3>Comunicados recentes</h3>
-      <button class="link-btn" onclick="AppState.reservasTab='Comunicados'; navigateResident('res-reservas')">Ver todos os comunicados</button>
     </div>
 
     ${AppState.db.notices.length === 0 ? `
@@ -1285,75 +1304,176 @@ function renderResDocumentos() {
   `;
 }
 
-function renderResReservas() {
-  return `
-    <div class="section-header-row">
-      <div class="filter-tabs" style="margin-bottom:0;">
-        <button class="filter-pill ${AppState.reservasTab === 'Reservas' ? 'active' : ''}" onclick="AppState.reservasTab='Reservas'; renderAll();">
-          Áreas Comuns e Reservas (${AppState.db.spaces.length})
-        </button>
-        <button class="filter-pill ${AppState.reservasTab === 'Comunicados' ? 'active' : ''}" onclick="AppState.reservasTab='Comunicados'; renderAll();">
-          Mural de Comunicados (${AppState.db.notices.length})
-        </button>
-      </div>
+function changeReservationMonth(delta) {
+  let y = AppState.calendarYear;
+  let m = AppState.calendarMonth + delta;
+  if (m < 0) { m = 11; y -= 1; }
+  if (m > 11) { m = 0; y += 1; }
+  AppState.calendarYear = y;
+  AppState.calendarMonth = m;
+  renderAll();
+}
 
-      ${AppState.reservasTab === 'Reservas' ? `
-        <button class="btn-solid-sm" onclick="openNewSpaceModal()">+ Cadastrar Área Comum</button>
-      ` : `
-        <button class="btn-solid-sm" onclick="openNewNoticeModal()">+ Publicar Comunicado</button>
-      `}
+function handleCalendarDayClick(isoDate) {
+  const spaces = getResidentAvailableSpaces();
+  if (spaces.length === 0) return;
+
+  const filterId = AppState.calendarSpaceFilter;
+  if (filterId && filterId !== 'ALL') {
+    const sp = spaces.find(s => s.id === filterId);
+    if (sp) {
+      openSpaceReserveModal(sp.id, isoDate);
+      return;
+    }
+  }
+  if (spaces.length === 1) {
+    openSpaceReserveModal(spaces[0].id, isoDate);
+    return;
+  }
+
+  const brDate = isoDate.split('-').reverse().join('/');
+  AppState.activeModal = {
+    title: `Disponibilidade em ${brDate}`,
+    html: `
+      <p style="font-size:13px;color:#475569;margin-bottom:12px;">Escolha qual área comum deseja reservar para o dia <strong>${brDate}</strong>:</p>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
+        ${spaces.map(sp => {
+          const booked = (sp.reservations || []).find(r => r.date === brDate);
+          return `
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:${booked ? '#fef2f2' : '#f8fafc'};">
+              <div>
+                <div style="font-size:14px;font-weight:700;color:#0f172a;">${sp.name}</div>
+                <div style="font-size:12px;color:#64748b;">${sp.fee}${booked ? ` · Reservado (${booked.unit})` : ' · Disponível'}</div>
+              </div>
+              ${booked
+                ? `<span class="status-badge danger">Ocupado</span>`
+                : `<button class="btn-solid-sm" onclick="openSpaceReserveModal('${sp.id}', '${isoDate}')">Reservar</button>`
+              }
+            </div>
+          `;
+        }).join('')}
+      </div>
+      <button class="btn-outline-sm" onclick="closeModal()">Fechar</button>
+    `
+  };
+  renderAll();
+}
+
+function renderResReservas() {
+  const spaces = getResidentAvailableSpaces();
+  if (spaces.length === 0) {
+    return `
+      <div class="empty-state-box">
+        <div class="empty-icon">📅</div>
+        <h4>Nenhuma área comum disponível</h4>
+        <p>Seu condomínio ainda não possui áreas comuns cadastradas para reserva.</p>
+      </div>
+    `;
+  }
+
+  const activeFilter = spaces.some(s => s.id === AppState.calendarSpaceFilter) ? AppState.calendarSpaceFilter : 'ALL';
+  const filteredSpaces = activeFilter === 'ALL' ? spaces : spaces.filter(s => s.id === activeFilter);
+
+  const year = AppState.calendarYear;
+  const month = AppState.calendarMonth;
+  const monthNames = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  const weekDays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  const firstDay = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  const cells = [];
+  for (let i = 0; i < firstDay; i++) cells.push('');
+  for (let d = 1; d <= daysInMonth; d++) {
+    const mm = String(month + 1).padStart(2, '0');
+    const dd = String(d).padStart(2, '0');
+    const iso = `${year}-${mm}-${dd}`;
+    const br = `${dd}/${mm}/${year}`;
+
+    const bookedSpaces = filteredSpaces.filter(sp => (sp.reservations || []).some(r => r.date === br));
+    const allBooked = bookedSpaces.length === filteredSpaces.length;
+    const someBooked = bookedSpaces.length > 0 && !allBooked;
+
+    let bg = '#ffffff';
+    let border = '#e2e8f0';
+    let badge = `<span style="font-size:10px;color:#059669;font-weight:600;">Livre</span>`;
+    if (allBooked) {
+      bg = '#fef2f2';
+      border = '#fecaca';
+      badge = `<span style="font-size:10px;color:#dc2626;font-weight:700;">Ocupado</span>`;
+    } else if (someBooked) {
+      bg = '#fffbeb';
+      border = '#fde68a';
+      badge = `<span style="font-size:10px;color:#d97706;font-weight:700;">${filteredSpaces.length - bookedSpaces.length} livre(s)</span>`;
+    }
+
+    cells.push(`
+      <button type="button" onclick="handleCalendarDayClick('${iso}')" style="background:${bg};border:1px solid ${border};border-radius:10px;padding:8px 4px;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;">
+        <span style="font-size:14px;font-weight:700;color:#0f172a;">${d}</span>
+        ${badge}
+      </button>
+    `);
+  }
+
+  return `
+    <div class="section-header-row" style="flex-wrap:wrap;gap:10px;">
+      <div class="filter-tabs" style="margin-bottom:0;flex-wrap:wrap;">
+        <button class="filter-pill ${activeFilter === 'ALL' ? 'active' : ''}" onclick="AppState.calendarSpaceFilter='ALL'; renderAll();">
+          Todas as Áreas (${spaces.length})
+        </button>
+        ${spaces.map(sp => `
+          <button class="filter-pill ${activeFilter === sp.id ? 'active' : ''}" onclick="AppState.calendarSpaceFilter='${sp.id}'; renderAll();">
+            ${sp.name}
+          </button>
+        `).join('')}
+      </div>
     </div>
 
-    ${AppState.reservasTab === 'Reservas' ? (
-      AppState.db.spaces.length === 0 ? `
-        <div class="empty-state-box">
-          <div class="empty-icon">📅</div>
-          <h4>Nenhuma área comum cadastrada</h4>
-          <p>Cadastre espaços como Salão de Festas, Churrasqueira ou Quadra para agendar reservas.</p>
-          <button class="btn-solid-sm" onclick="openNewSpaceModal()">+ Cadastrar Área Comum</button>
+    <div class="app-card" style="margin-bottom:20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <button class="btn-outline-sm" onclick="changeReservationMonth(-1)">‹ Anterior</button>
+        <div style="text-align:center;">
+          <h4 style="font-size:16px;font-weight:800;color:#0f172a;margin:0;">${monthNames[month]} ${year}</h4>
+          <span style="font-size:11.5px;color:#64748b;">Clique em uma data livre para reservar</span>
         </div>
-      ` : `
-        <div class="cards-grid-list">
-          ${AppState.db.spaces.map(sp => `
-            <div class="app-card" style="display:flex;gap:16px;align-items:center;">
-              <div style="width:72px;height:72px;border-radius:12px;background:linear-gradient(135deg,#2563eb,#1d4ed8);display:flex;align-items:center;justify-content:center;font-size:28px;flex-shrink:0;color:#fff;">
-                🏛️
-              </div>
-              <div style="flex:1;">
-                <h4 style="font-size:15px;font-weight:700;color:#0f172a;">${sp.name}</h4>
-                <p style="font-size:12.5px;color:#64748b;margin:3px 0 6px;">${sp.subtitle} · ${sp.fee}</p>
-                <p style="font-size:12px;color:#059669;margin-bottom:10px;">${sp.reservations.length} reserva(s) agendada(s)</p>
-                <button class="btn-solid-sm" onclick="openSpaceReserveModal('${sp.id}')">
-                  Agendar Reserva
-                </button>
-              </div>
-            </div>
-          `).join('')}
+        <button class="btn-outline-sm" onclick="changeReservationMonth(1)">Próximo ›</button>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:6px;text-align:center;">
+        ${weekDays.map(w => `<div style="font-size:11.5px;font-weight:700;color:#64748b;padding:4px 0;">${w}</div>`).join('')}
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;">
+        ${cells.join('')}
+      </div>
+
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #f1f5f9;font-size:12px;color:#475569;">
+        <span>🟢 <strong>Livre:</strong> disponível para reserva</span>
+        <span>🟡 <strong>Parcial:</strong> alguma área ainda livre</span>
+        <span>🔴 <strong>Ocupado:</strong> sem disponibilidade</span>
+      </div>
+    </div>
+
+    <div class="section-header-row">
+      <h3>Áreas Comuns Disponíveis</h3>
+    </div>
+
+    <div class="cards-grid-list">
+      ${spaces.map(sp => `
+        <div class="app-card" style="display:flex;gap:16px;align-items:center;">
+          <div style="width:64px;height:64px;border-radius:12px;background:linear-gradient(135deg,#2563eb,#1d4ed8);display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0;color:#fff;">
+            🏛️
+          </div>
+          <div style="flex:1;">
+            <h4 style="font-size:15px;font-weight:700;color:#0f172a;">${sp.name}</h4>
+            <p style="font-size:12.5px;color:#64748b;margin:3px 0 6px;">${sp.subtitle} · ${sp.fee}</p>
+            <p style="font-size:12px;color:#059669;margin-bottom:10px;">${(sp.reservations || []).length} reserva(s) agendada(s)</p>
+            <button class="btn-solid-sm" onclick="openSpaceReserveModal('${sp.id}')">
+              Agendar Reserva
+            </button>
+          </div>
         </div>
-      `
-    ) : (
-      AppState.db.notices.length === 0 ? `
-        <div class="empty-state-box">
-          <div class="empty-icon">📢</div>
-          <h4>Nenhum comunicado publicado</h4>
-          <p>Publique avisos de manutenção, assembleias ou eventos para os moradores.</p>
-          <button class="btn-solid-sm" onclick="openNewNoticeModal()">+ Novo Comunicado</button>
-        </div>
-      ` : `
-        <div class="cards-grid-list">
-          ${AppState.db.notices.map(n => `
-            <div class="app-card clickable" onclick="openNoticeModal('${n.id}')">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                <span class="status-badge info">${n.category}</span>
-                <span style="font-size:12px;color:#64748b;">${n.dateLabel}</span>
-              </div>
-              <h4 style="font-size:15px;font-weight:700;color:#0f172a;margin-bottom:6px;">${n.title}</h4>
-              <p style="font-size:13px;color:#475569;line-height:1.5;">${n.content}</p>
-            </div>
-          `).join('')}
-        </div>
-      `
-    )}
+      `).join('')}
+    </div>
   `;
 }
 
@@ -2556,9 +2676,17 @@ function saveNewDocument() {
 }
 
 function openNewSpaceModal() {
+  const condos = AppState.db.condos || [];
   AppState.activeModal = {
     title: 'Cadastrar Área Comum',
     html: `
+      <div class="form-group">
+        <label class="form-label">Condomínio</label>
+        <select id="newSpCondo" class="form-control">
+          <option value="Todos">Todos os condomínios</option>
+          ${condos.map(c => `<option value="${escapeAttr(c.name)}">${c.name}</option>`).join('')}
+        </select>
+      </div>
       <div class="form-group">
         <label class="form-label">Nome do Espaço</label>
         <input type="text" id="newSpName" class="form-control" placeholder="Ex: Salão de Festas / Churrasqueira" />
@@ -2578,6 +2706,7 @@ function openNewSpaceModal() {
 }
 
 function saveNewSpace() {
+  const condoName = document.getElementById('newSpCondo')?.value || 'Todos';
   const name = document.getElementById('newSpName').value.trim();
   const subtitle = document.getElementById('newSpSub').value.trim() || 'Área comum do condomínio';
   const fee = document.getElementById('newSpFee').value.trim() || 'Gratuito';
@@ -2588,6 +2717,7 @@ function saveNewSpace() {
 
   const newSp = {
     id: 'sp-' + Date.now(),
+    condoName,
     name,
     subtitle,
     fee,
@@ -3077,7 +3207,7 @@ function openNoticeModal(noticeId) {
   renderAll();
 }
 
-function openSpaceReserveModal(spaceId) {
+function openSpaceReserveModal(spaceId, preselectedDate = '') {
   const sp = AppState.db.spaces.find(x => x.id === spaceId);
   if (!sp) return;
   const user = AppState.db.currentUser.resident || {};
@@ -3087,15 +3217,15 @@ function openSpaceReserveModal(spaceId) {
       <p style="font-size:13px;color:#475569;margin-bottom:10px;">${sp.subtitle} — Taxa: <strong>${sp.fee}</strong></p>
       <div class="form-group">
         <label class="form-label">Escolha a Data da Reserva</label>
-        <input type="date" id="reserveDateInput" class="form-control" required />
+        <input type="date" id="reserveDateInput" class="form-control" value="${escapeAttr(preselectedDate)}" required />
       </div>
       <div class="form-group">
         <label class="form-label">Unidade</label>
-        <input type="text" id="reserveUnitInput" class="form-control" placeholder="Ex: Apto. 101 - Bloco A" value="${user.unit || ''}" />
+        <input type="text" id="reserveUnitInput" class="form-control" value="${escapeAttr(user.unit || 'Unidade não informada')}" readonly style="background:#f1f5f9;color:#475569;cursor:not-allowed;" />
       </div>
       <div style="margin-bottom:14px;font-size:12px;color:#64748b;">
-        <strong>Reservas agendadas (${sp.reservations.length}):</strong>
-        ${sp.reservations.map(r => `<div>• ${r.date} — ${r.unit} (${r.resident})</div>`).join('') || '<div>Nenhuma data reservada ainda.</div>'}
+        <strong>Reservas agendadas (${(sp.reservations || []).length}):</strong>
+        ${(sp.reservations || []).map(r => `<div>• ${r.date} — ${r.unit} (${r.resident})</div>`).join('') || '<div>Nenhuma data reservada ainda.</div>'}
       </div>
       <button class="btn-primary-blue" onclick="confirmSpaceReservation('${sp.id}')">
         Confirmar Reserva
@@ -3108,17 +3238,20 @@ function openSpaceReserveModal(spaceId) {
 async function confirmSpaceReservation(spaceId) {
   const sp = AppState.db.spaces.find(x => x.id === spaceId);
   const dateInput = document.getElementById('reserveDateInput');
-  const unitInput = document.getElementById('reserveUnitInput');
-  const rawDate = dateInput && dateInput.value ? dateInput.value : todayFormatted();
-  const formatted = rawDate.includes('-') ? rawDate.split('-').reverse().join('/') : rawDate;
-  const user = AppState.db.currentUser.resident;
-  const unitVal = (unitInput ? unitInput.value.trim() : '') || user.unit || 'Unidade não informada';
-
-  if (unitInput && unitInput.value.trim() && !user.unit) {
-    user.unit = unitInput.value.trim();
+  const rawDate = dateInput && dateInput.value ? dateInput.value : '';
+  if (!rawDate) {
+    showToast('Selecione uma data para a reserva.');
+    return;
   }
+  const formatted = rawDate.includes('-') ? rawDate.split('-').reverse().join('/') : rawDate;
+  const user = AppState.db.currentUser.resident || {};
+  const unitVal = user.unit || 'Unidade não informada';
 
   if (sp) {
+    if ((sp.reservations || []).some(r => r.date === formatted)) {
+      showToast('Esta data já está reservada para esta área comum.');
+      return;
+    }
     const newReservation = {
       date: formatted,
       unit: unitVal,
