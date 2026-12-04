@@ -46,7 +46,9 @@ const AppState = {
   admPendingsTab: 'Em análise',
   admPendingsCondoFilter: 'Todos',
   admTicketsTab: 'Abertos',
+  admTicketsCondoFilter: 'Todos',
   admTicketsSearch: '',
+  admAgendaCondoFilter: 'Todos',
   relatorioTab: 'Resumo',
 
   authLoading: false,
@@ -1606,14 +1608,15 @@ function handleCalendarDayClick(isoDate) {
       <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
         ${spaces.map(sp => {
           const booked = (sp.reservations || []).find(r => r.date === brDate);
+          const isBlocked = booked && booked.blocked;
           return `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:${booked ? '#fef2f2' : '#f8fafc'};">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:${isBlocked ? '#f1f5f9' : booked ? '#fef2f2' : '#f8fafc'};">
               <div>
                 <div style="font-size:14px;font-weight:700;color:#0f172a;">${sp.name}</div>
-                <div style="font-size:12px;color:#64748b;">${sp.fee}${booked ? ` · Reservado (${booked.unit})` : ' · Disponível'}</div>
+                <div style="font-size:12px;color:#64748b;">${sp.fee}${isBlocked ? ` · 🔒 Manutenção (${booked.resident || 'Bloqueado'})` : booked ? ` · Reservado (${booked.unit})` : ' · Disponível'}</div>
               </div>
               ${booked
-                ? `<span class="status-badge danger">Ocupado</span>`
+                ? `<span class="status-badge ${isBlocked ? 'info' : 'danger'}">${isBlocked ? '🔒 Manutenção' : 'Ocupado'}</span>`
                 : `<button class="btn-solid-sm" onclick="openSpaceReserveModal('${sp.id}', '${isoDate}')">Reservar</button>`
               }
             </div>
@@ -1665,12 +1668,20 @@ function renderResReservas() {
 
     const bookedSpaces = filteredSpaces.filter(sp => (sp.reservations || []).some(r => r.date === br));
     const allBooked = bookedSpaces.length === filteredSpaces.length;
+    const allMaintenance = allBooked && filteredSpaces.every(sp => {
+      const r = (sp.reservations || []).find(x => x.date === br);
+      return r && r.blocked;
+    });
     const someBooked = bookedSpaces.length > 0 && !allBooked;
 
     let bg = '#ffffff';
     let border = isToday ? '#2563eb' : '#e2e8f0';
     let badge = `<span style="font-size:10px;color:#059669;font-weight:600;">Livre</span>`;
-    if (allBooked) {
+    if (allMaintenance) {
+      bg = '#f1f5f9';
+      border = isToday ? '#2563eb' : '#cbd5e1';
+      badge = `<span style="font-size:10px;color:#475569;font-weight:700;">🔒 Manutenção</span>`;
+    } else if (allBooked) {
       bg = '#fef2f2';
       border = isToday ? '#2563eb' : '#fecaca';
       badge = `<span style="font-size:10px;color:#dc2626;font-weight:700;">Ocupado</span>`;
@@ -2212,13 +2223,13 @@ function renderCondoDashboard(c) {
         <div class="kpi-sub pos">${condoReservationsCount} reserva(s) · Criar / Gerenciar →</div>
       </div>
 
-      <div class="kpi-card" onclick="navigateAdmin('adm-agenda')">
+      <div class="kpi-card" onclick="AppState.admAgendaCondoFilter='${escapeAttr(c.name)}'; navigateAdmin('adm-agenda');">
         <div class="kpi-top">📋 Vistorias</div>
         <div class="kpi-number">${condoInspections.length}</div>
         <div class="kpi-sub pos">${doneInspections} concluídas · ${pendInspections} agendadas</div>
       </div>
 
-      <div class="kpi-card" onclick="navigateAdmin('adm-chamados')">
+      <div class="kpi-card" onclick="AppState.admTicketsCondoFilter='${escapeAttr(c.name)}'; navigateAdmin('adm-chamados');">
         <div class="kpi-top">🔧 Chamados</div>
         <div class="kpi-number">${openTicketsList.length}</div>
         <div class="kpi-sub ${newTicketsCount > 0 ? 'warn' : 'pos'}">${newTicketsCount} novos · ${doneTicketsCount} concluídos</div>
@@ -2259,7 +2270,7 @@ function renderCondoDashboard(c) {
       <div class="app-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
           <h4 style="font-size:15px;font-weight:700;color:#0f172a;">🔧 Chamados Recentes (${condoTickets.length})</h4>
-          <button class="btn-outline-sm" onclick="navigateAdmin('adm-chamados');">Ver todos →</button>
+          <button class="btn-outline-sm" onclick="AppState.admTicketsCondoFilter='${escapeAttr(c.name)}'; navigateAdmin('adm-chamados');">Ver todos →</button>
         </div>
         ${condoTickets.length === 0 ? `
           <p style="font-size:13px;color:#64748b;">Nenhum chamado registrado neste condomínio.</p>
@@ -2278,7 +2289,7 @@ function renderCondoDashboard(c) {
     <div class="app-card" style="margin-top:16px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
         <h4 style="font-size:15px;font-weight:700;color:#0f172a;">📋 Vistorias do Condomínio (${condoInspections.length})</h4>
-        <button class="btn-outline-sm" onclick="navigateAdmin('adm-agenda');">Abrir Agenda →</button>
+        <button class="btn-outline-sm" onclick="AppState.admAgendaCondoFilter='${escapeAttr(c.name)}'; navigateAdmin('adm-agenda');">Abrir Agenda →</button>
       </div>
       ${condoInspections.length === 0 ? `
         <p style="font-size:13px;color:#64748b;">Nenhuma vistoria agendada ou realizada para este condomínio.</p>
@@ -2560,11 +2571,14 @@ function renderAdmAreasComuns() {
       const isToday = iso === todayBrIso;
       const res = (selectedSpace.reservations || []).find(r => r.date === br);
 
-      const bg = res ? '#fef2f2' : '#ffffff';
-      const border = isToday ? '#2563eb' : (res ? '#fecaca' : '#e2e8f0');
-      const badge = res
-        ? `<span style="font-size:10px;color:#dc2626;font-weight:700;">Ocupado${res.unit ? ` · ${res.unit}` : ''}</span>`
-        : `<span style="font-size:10px;color:#059669;font-weight:600;">Livre</span>`;
+      const isBlocked = res && res.blocked;
+      const bg = isBlocked ? '#f1f5f9' : (res ? '#fef2f2' : '#ffffff');
+      const border = isToday ? '#2563eb' : (isBlocked ? '#cbd5e1' : (res ? '#fecaca' : '#e2e8f0'));
+      const badge = isBlocked
+        ? `<span style="font-size:10px;color:#475569;font-weight:700;">🔒 Manutenção</span>`
+        : res
+          ? `<span style="font-size:10px;color:#dc2626;font-weight:700;">Ocupado${res.unit ? ` · ${res.unit}` : ''}</span>`
+          : `<span style="font-size:10px;color:#059669;font-weight:600;">Livre</span>`;
 
       cells.push(`
         <button type="button" onclick="handleAdminSpaceDayClick('${selectedSpace.id}', '${iso}')" style="background:${bg};border:${isToday ? '2px' : '1px'} solid ${border};border-radius:10px;padding:8px 4px;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;">
@@ -2590,7 +2604,7 @@ function renderAdmAreasComuns() {
             <button class="btn-outline-sm" onclick="changeAdmSpaceMonth(-1)">‹ Anterior</button>
             <div style="text-align:center;">
               <h4 style="font-size:16px;font-weight:800;color:#0f172a;margin:0;">${monthNames[month]} ${year}</h4>
-              <span style="font-size:11.5px;color:#64748b;">Mesmo calendário disponibilizado para o morador · Clique em um dia para ver/reservar</span>
+              <span style="font-size:11.5px;color:#64748b;">Mesmo calendário disponibilizado para o morador · Clique em um dia para reservar ou bloquear</span>
             </div>
             <button class="btn-outline-sm" onclick="changeAdmSpaceMonth(1)">Próximo ›</button>
           </div>
@@ -2606,18 +2620,19 @@ function renderAdmAreasComuns() {
           <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #f1f5f9;font-size:12px;color:#475569;">
             <span>🟢 <strong>Livre:</strong> disponível para o morador</span>
             <span>🔴 <strong>Ocupado:</strong> data reservada</span>
+            <span>🔒 <strong>Manutenção:</strong> bloqueado pela gestão</span>
           </div>
         </div>
 
         <div class="app-card">
-          <h4 style="font-size:14.5px;font-weight:700;color:#0f172a;margin-bottom:10px;">Reservas Agendadas (${reservations.length})</h4>
-          ${reservations.length === 0 ? `<p style="font-size:13px;color:#64748b;">Nenhuma reserva registrada nesta área comum.</p>` : reservations.map(r => `
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:8px;background:#f8fafc;">
+          <h4 style="font-size:14.5px;font-weight:700;color:#0f172a;margin-bottom:10px;">Reservas e Bloqueios (${reservations.length})</h4>
+          ${reservations.length === 0 ? `<p style="font-size:13px;color:#64748b;">Nenhuma reserva ou bloqueio registrado nesta área comum.</p>` : reservations.map(r => `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:8px;background:${r.blocked ? '#f1f5f9' : '#f8fafc'};">
               <div>
-                <strong style="font-size:13.5px;color:#0f172a;">📅 ${r.date}</strong>
-                <div style="font-size:12px;color:#64748b;">Unidade ${r.unit || '-'} · ${r.resident || 'Morador'}</div>
+                <strong style="font-size:13.5px;color:#0f172a;">${r.blocked ? '🔒' : '📅'} ${r.date}</strong>
+                <div style="font-size:12px;color:#64748b;">${r.blocked ? `Manutenção: ${r.resident || 'Bloqueado'}` : `Unidade ${r.unit || '-'} · ${r.resident || 'Morador'}`}</div>
               </div>
-              <button class="btn-outline-sm" style="color:#dc2626;border-color:#fecaca;" onclick="cancelAdminSpaceReservation('${selectedSpace.id}', '${escapeAttr(r.date)}')">Cancelar Reserva</button>
+              <button class="btn-outline-sm" style="color:#dc2626;border-color:#fecaca;" onclick="cancelAdminSpaceReservation('${selectedSpace.id}', '${escapeAttr(r.date)}')">${r.blocked ? 'Desbloquear' : 'Cancelar Reserva'}</button>
             </div>
           `).join('')}
         </div>
@@ -2658,6 +2673,10 @@ function renderAdmAreasComuns() {
                 </div>
                 <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
                   <span class="status-badge info">${(sp.reservations || []).length} reserva(s)</span>
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn-outline-sm" style="padding:3px 8px;font-size:11px;" onclick="event.stopPropagation(); openEditSpaceModal('${sp.id}');">✏️ Editar</button>
+                    <button class="btn-outline-sm" style="padding:3px 8px;font-size:11px;color:#dc2626;border-color:#fecaca;" onclick="event.stopPropagation(); deleteSpace('${sp.id}');">🗑️</button>
+                  </div>
                   <span style="font-size:11.5px;font-weight:700;color:#2563eb;">Abrir Calendário →</span>
                 </div>
               </div>
@@ -2669,6 +2688,82 @@ function renderAdmAreasComuns() {
 
     ${calendarHtml}
   `;
+}
+
+function openEditSpaceModal(spaceId) {
+  const sp = (AppState.db.spaces || []).find(x => x.id === spaceId);
+  if (!sp) return;
+  const condos = AppState.db.condos || [];
+  AppState.activeModal = {
+    title: `Editar Área Comum — ${sp.name}`,
+    html: `
+      <div class="form-group">
+        <label class="form-label">Condomínio</label>
+        <select id="editSpCondo" class="form-control">
+          <option value="Todos" ${!sp.condoName || sp.condoName === 'Todos' ? 'selected' : ''}>Todos os condomínios</option>
+          ${condos.map(c => `<option value="${escapeAttr(c.name)}" ${c.name === sp.condoName ? 'selected' : ''}>${c.name}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Nome do Espaço</label>
+        <input type="text" id="editSpName" class="form-control" value="${escapeAttr(sp.name || '')}" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Capacidade / Horário</label>
+        <input type="text" id="editSpSub" class="form-control" value="${escapeAttr(sp.subtitle || '')}" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Taxa de Reserva</label>
+        <input type="text" id="editSpFee" class="form-control" value="${escapeAttr(sp.fee || 'Gratuito')}" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Regras de Uso</label>
+        <textarea id="editSpRules" class="form-control" rows="2">${sp.rules || ''}</textarea>
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button class="btn-outline-sm" onclick="closeModal()">Cancelar</button>
+        <button class="btn-primary-blue" style="width:auto;" onclick="saveEditedSpace('${sp.id}')">💾 Salvar Alterações</button>
+      </div>
+    `
+  };
+  renderAll();
+}
+
+function saveEditedSpace(spaceId) {
+  const sp = (AppState.db.spaces || []).find(x => x.id === spaceId);
+  if (!sp) return;
+  const name = document.getElementById('editSpName')?.value.trim() || '';
+  if (!name) {
+    showToast('Informe o nome do espaço.');
+    return;
+  }
+  sp.condoName = document.getElementById('editSpCondo')?.value || 'Todos';
+  sp.name = name;
+  sp.subtitle = document.getElementById('editSpSub')?.value.trim() || 'Área comum do condomínio';
+  sp.fee = document.getElementById('editSpFee')?.value.trim() || 'Gratuito';
+  sp.rules = document.getElementById('editSpRules')?.value.trim() || sp.rules || '';
+
+  window.CondoData.saveDB(AppState.db);
+  syncAdminRow('spaces', {
+    id: sp.id,
+    condo_name: sp.condoName,
+    name: sp.name,
+    subtitle: sp.subtitle,
+    fee: sp.fee,
+    rules: sp.rules,
+    reservations: sp.reservations || []
+  });
+  closeModal();
+  showToast(`Área comum "${sp.name}" atualizada!`);
+}
+
+function deleteSpace(spaceId) {
+  AppState.db.spaces = (AppState.db.spaces || []).filter(sp => sp.id !== spaceId);
+  if (AppState.admSelectedSpaceId === spaceId) AppState.admSelectedSpaceId = null;
+  window.CondoData.saveDB(AppState.db);
+  syncDeleteAdminRow('spaces', spaceId);
+  showToast('Área comum removida.');
+  renderAll();
 }
 
 function changeAdmSpaceMonth(delta) {
@@ -2688,14 +2783,15 @@ function handleAdminSpaceDayClick(spaceId, isoDate) {
   const brDate = `${d}/${m}/${y}`;
   const existing = (sp.reservations || []).find(r => r.date === brDate);
   if (existing) {
+    const isBlocked = Boolean(existing.blocked);
     AppState.activeModal = {
-      title: `Reserva — ${sp.name}`,
+      title: `${isBlocked ? 'Bloqueio de Manutenção' : 'Reserva'} — ${sp.name}`,
       html: `
-        <p style="font-size:14px;color:#0f172a;margin-bottom:8px;">📅 Data: <strong>${brDate}</strong></p>
-        <p style="font-size:13px;color:#475569;margin-bottom:16px;">Reservado por: <strong>${existing.resident || 'Morador'}</strong> (Unidade ${existing.unit || '-'})</p>
+        <p style="font-size:14px;color:#0f172a;margin-bottom:8px;">${isBlocked ? '🔒' : '📅'} Data: <strong>${brDate}</strong></p>
+        <p style="font-size:13px;color:#475569;margin-bottom:16px;">${isBlocked ? `Motivo: <strong>${existing.resident || 'Manutenção programada'}</strong>` : `Reservado por: <strong>${existing.resident || 'Morador'}</strong> (Unidade ${existing.unit || '-'})`}</p>
         <div style="display:flex;gap:10px;justify-content:flex-end;">
           <button class="btn-outline-sm" onclick="closeModal()">Fechar</button>
-          <button class="btn-solid-sm" style="background:#dc2626;" onclick="cancelAdminSpaceReservation('${sp.id}', '${escapeAttr(brDate)}'); closeModal();">Cancelar Reserva</button>
+          <button class="btn-solid-sm" style="background:#dc2626;" onclick="cancelAdminSpaceReservation('${sp.id}', '${escapeAttr(brDate)}'); closeModal();">${isBlocked ? 'Desbloquear Data' : 'Cancelar Reserva'}</button>
         </div>
       `
     };
@@ -2704,36 +2800,38 @@ function handleAdminSpaceDayClick(spaceId, isoDate) {
   }
 
   AppState.activeModal = {
-    title: `Reservar ${sp.name} (${brDate})`,
+    title: `${sp.name} (${brDate})`,
     html: `
       <div class="form-group">
-        <label class="form-label">Morador / Responsável</label>
-        <input type="text" id="admResName" class="form-control" placeholder="Ex: João Silva ou Administração" value="Administração" />
+        <label class="form-label">Morador / Responsável (ou Motivo da Manutenção)</label>
+        <input type="text" id="admResName" class="form-control" placeholder="Ex: João Silva ou Manutenção elétrica" value="Administração" />
       </div>
       <div class="form-group">
-        <label class="form-label">Unidade</label>
+        <label class="form-label">Unidade (para reserva)</label>
         <input type="text" id="admResUnit" class="form-control" placeholder="Ex: 101" value="Gestão" />
       </div>
-      <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
         <button class="btn-outline-sm" onclick="closeModal()">Cancelar</button>
-        <button class="btn-solid-sm" onclick="confirmAdminSpaceReservation('${sp.id}', '${escapeAttr(brDate)}')">Confirmar Reserva</button>
+        <button class="btn-outline-sm" style="border-color:#475569;color:#334155;" onclick="confirmAdminSpaceReservation('${sp.id}', '${escapeAttr(brDate)}', true)">🔒 Bloquear p/ Manutenção</button>
+        <button class="btn-solid-sm" onclick="confirmAdminSpaceReservation('${sp.id}', '${escapeAttr(brDate)}', false)">Confirmar Reserva</button>
       </div>
     `
   };
   renderAll();
 }
 
-function confirmAdminSpaceReservation(spaceId, brDate) {
+function confirmAdminSpaceReservation(spaceId, brDate, isBlocked = false) {
   const sp = (AppState.db.spaces || []).find(x => x.id === spaceId);
   if (!sp) return;
-  const resident = document.getElementById('admResName')?.value.trim() || 'Administração';
-  const unit = document.getElementById('admResUnit')?.value.trim() || 'Gestão';
+  const rawName = document.getElementById('admResName')?.value.trim() || '';
+  const resident = isBlocked ? (rawName && rawName !== 'Administração' ? rawName : 'Manutenção programada') : (rawName || 'Administração');
+  const unit = isBlocked ? 'MANUTENÇÃO' : (document.getElementById('admResUnit')?.value.trim() || 'Gestão');
   if (!Array.isArray(sp.reservations)) sp.reservations = [];
   if (sp.reservations.some(r => r.date === brDate)) {
-    showToast('Esta data já está reservada.');
+    showToast('Esta data já está ocupada.');
     return;
   }
-  sp.reservations.push({ date: brDate, unit, resident });
+  sp.reservations.push({ date: brDate, unit, resident, blocked: Boolean(isBlocked) });
   window.CondoData.saveDB(AppState.db);
   syncAdminRow('spaces', {
     id: sp.id,
@@ -2745,7 +2843,7 @@ function confirmAdminSpaceReservation(spaceId, brDate) {
     reservations: sp.reservations
   });
   closeModal();
-  showToast(`Reserva confirmada para ${brDate}!`);
+  showToast(isBlocked ? `Data ${brDate} bloqueada para manutenção!` : `Reserva confirmada para ${brDate}!`);
 }
 
 function cancelAdminSpaceReservation(spaceId, brDate) {
@@ -3808,20 +3906,38 @@ function deleteScheduledInspection(insId) {
 }
 
 function renderAdmAgenda() {
-  const inspections = filterByInspectorCondos(AppState.db.inspections);
+  const allByRole = filterByInspectorCondos(AppState.db.inspections);
+  const condoNamesSet = new Set();
+  filterByInspectorCondos(AppState.db.condos, 'name').forEach(c => { if (c.name) condoNamesSet.add(c.name); });
+  allByRole.forEach(i => { if (i.condoName) condoNamesSet.add(i.condoName); });
+  const condoNames = Array.from(condoNamesSet);
+  const selectedCondo = (AppState.admAgendaCondoFilter === 'Todos' || condoNames.includes(AppState.admAgendaCondoFilter))
+    ? AppState.admAgendaCondoFilter
+    : 'Todos';
+  const inspections = selectedCondo === 'Todos'
+    ? allByRole
+    : allByRole.filter(i => String(i.condoName || '').trim().toLowerCase() === selectedCondo.trim().toLowerCase());
 
   return `
-    <div class="section-header-row">
-      <h3>Programação de Inspeções Prediais</h3>
-      <button class="btn-solid-sm" onclick="openNewInspectionModal()">+ Agendar Nova Vistoria</button>
+    <div class="section-header-row" style="flex-wrap:wrap;gap:10px;">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <h3 style="margin:0;">Programação de Inspeções Prediais</h3>
+        ${condoNames.length > 0 ? `
+          <select class="form-control" style="max-width:250px;" onchange="AppState.admAgendaCondoFilter=this.value; renderAll();">
+            <option value="Todos" ${selectedCondo === 'Todos' ? 'selected' : ''}>Todos os condomínios (${allByRole.length})</option>
+            ${condoNames.map(cName => `<option value="${escapeAttr(cName)}" ${selectedCondo === cName ? 'selected' : ''}>${cName}</option>`).join('')}
+          </select>
+        ` : ''}
+      </div>
+      <button class="btn-solid-sm" onclick="openNewInspectionModal('${selectedCondo !== 'Todos' ? escapeAttr(selectedCondo) : ''}')">+ Agendar Nova Vistoria</button>
     </div>
 
     ${inspections.length === 0 ? `
       <div class="empty-state-box">
         <div class="empty-icon">📋</div>
         <h4>Nenhuma vistoria agendada</h4>
-        <p>Agende uma vistoria para preencher o checklist, anexar fotos de campo e gerar laudos.</p>
-        <button class="btn-solid-sm" onclick="openNewInspectionModal()">+ Agendar Vistoria</button>
+        <p>${selectedCondo === 'Todos' ? 'Agende uma vistoria para preencher o checklist, anexar fotos de campo e gerar laudos.' : `Nenhuma vistoria encontrada para ${selectedCondo}.`}</p>
+        <button class="btn-solid-sm" onclick="openNewInspectionModal('${selectedCondo !== 'Todos' ? escapeAttr(selectedCondo) : ''}')">+ Agendar Vistoria</button>
       </div>
     ` : `
       <div class="cards-grid-list">
@@ -4451,7 +4567,18 @@ function renderAdmPendencias() {
 }
 
 function renderAdmChamados() {
-  const visibleTickets = filterByInspectorCondos(AppState.db.tickets);
+  const allByRole = filterByInspectorCondos(AppState.db.tickets);
+  const condoNamesSet = new Set();
+  filterByInspectorCondos(AppState.db.condos, 'name').forEach(c => { if (c.name) condoNamesSet.add(c.name); });
+  allByRole.forEach(t => { if (t.condoName) condoNamesSet.add(t.condoName); });
+  const condoNames = Array.from(condoNamesSet);
+  const selectedCondo = (AppState.admTicketsCondoFilter === 'Todos' || condoNames.includes(AppState.admTicketsCondoFilter))
+    ? AppState.admTicketsCondoFilter
+    : 'Todos';
+  const visibleTickets = selectedCondo === 'Todos'
+    ? allByRole
+    : allByRole.filter(t => String(t.condoName || '').trim().toLowerCase() === selectedCondo.trim().toLowerCase());
+
   const openCount = visibleTickets.filter(t => t.status === 'Aberto').length;
   const inProgressCount = visibleTickets.filter(t => t.status === 'Em andamento').length;
   const doneCount = visibleTickets.filter(t => t.status === 'Concluído').length;
@@ -4473,11 +4600,17 @@ function renderAdmChamados() {
           id="admTicketsSearchInput"
           type="text"
           class="form-control"
-          style="max-width:320px;"
+          style="max-width:260px;"
           placeholder="🔍 Buscar chamados..."
           value="${AppState.admTicketsSearch}"
           oninput="AppState.admTicketsSearch = this.value; renderAll();"
         />
+        ${condoNames.length > 0 ? `
+          <select class="form-control" style="max-width:220px;" onchange="AppState.admTicketsCondoFilter=this.value; renderAll();">
+            <option value="Todos" ${selectedCondo === 'Todos' ? 'selected' : ''}>Todos os condomínios (${allByRole.length})</option>
+            ${condoNames.map(cName => `<option value="${escapeAttr(cName)}" ${selectedCondo === cName ? 'selected' : ''}>${cName}</option>`).join('')}
+          </select>
+        ` : ''}
         <div class="filter-tabs" style="margin-bottom:0;">
           <button class="filter-pill ${AppState.admTicketsTab === 'Abertos' ? 'active' : ''}" onclick="AppState.admTicketsTab='Abertos'; renderAll();">
             Em aberto (${openCount})

@@ -2145,3 +2145,57 @@ textarea.form-control {
   box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.25);
 }
 
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .web-sidebar,
+  .web-topbar,
+  .mobile-bottom-nav,
+  .pulse-alert-card,
+  .modal-close-btn,
+  .modal-header button,
+  .btn-solid-sm,
+  .btn-outline-sm,
+  .btn-primary-blue,
+  .toast-notification {
+    display: none !important;
+  }
+
+  .web-app-layout {
+    display: block !important;
+  }
+
+  .web-main-area,
+  .web-content-container {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .modal-overlay {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  .modal-card,
+  .modal-card.maximized {
+    box-shadow: none !important;
+    border: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .modal-body {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+}
