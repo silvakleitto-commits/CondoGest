@@ -4924,379 +4924,266 @@ function setRelatorioType(type) {
   renderAll();
 }
 
-function renderAdmRelatorio() {
-  const availableTypes = getRelatorioAvailableTypes();
-  const activeType = availableTypes.some(t => t.id === AppState.relatorioType)
-    ? AppState.relatorioType
-    : (availableTypes[0]?.id || 'vistoria');
-  AppState.relatorioType = activeType;
+function openRelatorioDocumentModal(type) {
+  AppState.relatorioType = type;
 
-  const visibleCondos = filterByInspectorCondos(AppState.db.condos || [], 'name');
-  const condoNames = ['Todos', ...visibleCondos.map(c => c.name)];
-  const selectedCondoFilter = condoNames.includes(AppState.relatorioCondoFilter) ? AppState.relatorioCondoFilter : 'Todos';
-
-  const selectorBar = `
-    <div class="app-card" style="margin-bottom:18px;">
-      <div style="font-size:13px;font-weight:700;color:#475569;margin-bottom:10px;">Escolha o tipo de relatório que deseja visualizar e exportar em PDF:</div>
-      <div class="filter-tabs" style="margin-bottom:0;flex-wrap:wrap;gap:8px;">
-        ${availableTypes.map(t => `
-          <button class="filter-pill ${activeType === t.id ? 'active' : ''}" onclick="setRelatorioType('${t.id}')">${t.label}</button>
-        `).join('')}
-      </div>
-    </div>
-  `;
-
-  if (activeType === 'vistoria') {
-    const visibleInspections = filterByInspectorCondos(AppState.db.inspections);
-    const ins = visibleInspections.find(i => i.id === AppState.activeInspectionId) || visibleInspections[0];
-
-    if (!ins) {
-      return `
-        ${selectorBar}
-        <div class="empty-state-box">
-          <div class="empty-icon">📑</div>
-          <h4>Nenhum relatório de vistoria disponível</h4>
-          <p>Agende e conclua uma vistoria para gerar o relatório técnico consolidado em PDF.</p>
-          <button class="btn-solid-sm" onclick="openNewInspectionModal()">+ Agendar Vistoria</button>
-        </div>
-      `;
+  if (type === 'condominio') {
+    const visibleCondos = filterByInspectorCondos(AppState.db.condos || [], 'name');
+    if (visibleCondos.length === 0) {
+      showToast('Nenhum condomínio cadastrado para gerar relatório.');
+      return;
     }
+    const selEl = typeof document !== 'undefined' ? document.getElementById('relCondoSelect') : null;
+    const chosenName = selEl ? selEl.value : AppState.relatorioCondoFilter;
+    const targetCondo = visibleCondos.find(c => c.name === chosenName) || visibleCondos[0];
+    exportCondoFullReport(targetCondo.id);
+    return;
+  }
 
-    const totalItems = ins.checklist.length;
-    const checkedItems = ins.checklist.filter(c => c.checked).length;
-    const conformity = totalItems > 0 ? Math.round((checkedItems / totalItems) * 100) : 0;
-    const conformityColor = conformity >= 80 ? '#059669' : conformity >= 50 ? '#d97706' : '#dc2626';
-    const condoPendings = AppState.db.pendings.filter(p => p.condoName === ins.condoName);
+  if (type === 'vistoria') {
+    const visibleInspections = filterByInspectorCondos(AppState.db.inspections || []);
+    if (visibleInspections.length === 0) {
+      showToast('Nenhuma vistoria cadastrada para gerar laudo.');
+      return;
+    }
+    const selEl = typeof document !== 'undefined' ? document.getElementById('relVistoriaSelect') : null;
+    const chosenId = selEl ? selEl.value : AppState.activeInspectionId;
+    if (chosenId) AppState.activeInspectionId = chosenId;
+    const ins = visibleInspections.find(i => i.id === AppState.activeInspectionId) || visibleInspections[0];
+    AppState.activeModal = {
+      title: `Laudo de Vistoria — ${ins.condoName}`,
+      maximized: true,
+      isStructuredPrint: true,
+      headerActions: `<button class="btn-solid-sm" onclick="exportInspectionReportPDF()">🖨️ Imprimir / Salvar PDF</button>`,
+      html: buildStructuredInspectionPrintHtml(ins)
+    };
+    renderAll();
+    return;
+  }
 
-    return `
-      ${selectorBar}
-      ${visibleInspections.length > 1 ? `
-        <div class="section-header-row" style="margin-bottom:14px;">
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <label style="font-size:13px;font-weight:700;color:#475569;">Selecionar Vistoria:</label>
-            <select class="form-control" style="max-width:380px;" onchange="AppState.activeInspectionId=this.value; renderAll();">
-              ${visibleInspections.map(v => `
-                <option value="${escapeAttr(v.id)}" ${v.id === ins.id ? 'selected' : ''}>
-                  ${v.condoName} · ${v.date} (${v.status})
-                </option>
-              `).join('')}
+  if (type === 'moradores') {
+    const selEl = typeof document !== 'undefined' ? document.getElementById('relMoradoresCondoSelect') : null;
+    if (selEl) AppState.relatorioCondoFilter = selEl.value;
+    AppState.activeModal = {
+      title: 'Relatório de Moradores',
+      maximized: true,
+      isStructuredPrint: true,
+      headerActions: `<button class="btn-solid-sm" onclick="exportInspectionReportPDF()">🖨️ Imprimir / Salvar PDF</button>`,
+      html: buildStructuredRelatorioPrintHtml('moradores')
+    };
+    renderAll();
+    return;
+  }
+
+  if (type === 'pendencias') {
+    const condoEl = typeof document !== 'undefined' ? document.getElementById('relPendCondoSelect') : null;
+    const statusEl = typeof document !== 'undefined' ? document.getElementById('relPendStatusSelect') : null;
+    if (condoEl) AppState.relatorioCondoFilter = condoEl.value;
+    if (statusEl) AppState.relatorioStatusFilter = statusEl.value;
+    AppState.activeModal = {
+      title: 'Relatório de Pendências',
+      maximized: true,
+      isStructuredPrint: true,
+      headerActions: `<button class="btn-solid-sm" onclick="exportInspectionReportPDF()">🖨️ Imprimir / Salvar PDF</button>`,
+      html: buildStructuredRelatorioPrintHtml('pendencias')
+    };
+    renderAll();
+    return;
+  }
+
+  if (type === 'chamados') {
+    const condoEl = typeof document !== 'undefined' ? document.getElementById('relChamCondoSelect') : null;
+    const statusEl = typeof document !== 'undefined' ? document.getElementById('relChamStatusSelect') : null;
+    if (condoEl) AppState.relatorioCondoFilter = condoEl.value;
+    if (statusEl) AppState.relatorioStatusFilter = statusEl.value;
+    AppState.activeModal = {
+      title: 'Relatório de Chamados',
+      maximized: true,
+      isStructuredPrint: true,
+      headerActions: `<button class="btn-solid-sm" onclick="exportInspectionReportPDF()">🖨️ Imprimir / Salvar PDF</button>`,
+      html: buildStructuredRelatorioPrintHtml('chamados')
+    };
+    renderAll();
+  }
+}
+
+function renderAdmRelatorio() {
+  const visibleCondos = filterByInspectorCondos(AppState.db.condos || [], 'name');
+  const visibleInspections = filterByInspectorCondos(AppState.db.inspections || []);
+  const activeIns = visibleInspections.find(i => i.id === AppState.activeInspectionId) || visibleInspections[0];
+  const condoNames = ['Todos', ...visibleCondos.map(c => c.name)];
+  const selectedCondo = condoNames.includes(AppState.relatorioCondoFilter) ? AppState.relatorioCondoFilter : 'Todos';
+
+  const pendStatuses = ['Todos', 'Em análise', 'Aprovada', 'Concluída', 'Resolvida'];
+  const ticketStatuses = ['Todos', 'Aberto', 'Em atendimento', 'Concluído'];
+
+  const cards = [];
+
+  if (hasAdminPermission('relatorio')) {
+    cards.push(`
+      <div class="app-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:14px;">
+        <div>
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+            <div class="shortcut-icon blue" style="flex-shrink:0;">📋</div>
+            <div>
+              <h4 style="font-size:15.5px;font-weight:800;color:#0f172a;margin:0;">Laudo Técnico de Vistoria</h4>
+              <p style="font-size:12.5px;color:#64748b;margin:2px 0 0;">Checklist completo, conformidade, fotos e pendências.</p>
+            </div>
+          </div>
+          ${visibleInspections.length === 0 ? `
+            <div style="font-size:12.5px;color:#64748b;background:#f8fafc;padding:10px;border-radius:8px;border:1px dashed #cbd5e1;">
+              Nenhuma vistoria registrada ainda.
+            </div>
+          ` : `
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" style="font-size:12px;">Selecionar vistoria</label>
+              <select id="relVistoriaSelect" class="form-control" onchange="AppState.activeInspectionId=this.value;">
+                ${visibleInspections.map(v => `
+                  <option value="${escapeAttr(v.id)}" ${activeIns && v.id === activeIns.id ? 'selected' : ''}>
+                    ${v.condoName} · ${v.date} (${v.status})
+                  </option>
+                `).join('')}
+              </select>
+            </div>
+          `}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid #f1f5f9;padding-top:12px;">
+          ${visibleInspections.length === 0
+            ? `<button class="btn-outline-sm" onclick="openNewInspectionModal()">+ Agendar Vistoria</button>`
+            : `<button class="btn-solid-sm" style="width:100%;" onclick="openRelatorioDocumentModal('vistoria')">📄 Gerar Laudo em PDF</button>`}
+        </div>
+      </div>
+    `);
+  }
+
+  if (hasAdminPermission('condominios')) {
+    const targetCondo = visibleCondos.find(c => c.name === selectedCondo) || visibleCondos[0];
+    cards.push(`
+      <div class="app-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:14px;">
+        <div>
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+            <div class="shortcut-icon green" style="flex-shrink:0;">🏢</div>
+            <div>
+              <h4 style="font-size:15.5px;font-weight:800;color:#0f172a;margin:0;">Relatório do Condomínio</h4>
+              <p style="font-size:12.5px;color:#64748b;margin:2px 0 0;">Resumo completo de unidades, moradores, vistorias e chamados.</p>
+            </div>
+          </div>
+          ${visibleCondos.length === 0 ? `
+            <div style="font-size:12.5px;color:#64748b;background:#f8fafc;padding:10px;border-radius:8px;border:1px dashed #cbd5e1;">
+              Nenhum condomínio cadastrado.
+            </div>
+          ` : `
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" style="font-size:12px;">Selecionar condomínio</label>
+              <select id="relCondoSelect" class="form-control" onchange="AppState.relatorioCondoFilter=this.value;">
+                ${visibleCondos.map(c => `
+                  <option value="${escapeAttr(c.name)}" ${targetCondo && c.id === targetCondo.id ? 'selected' : ''}>${c.name}</option>
+                `).join('')}
+              </select>
+            </div>
+          `}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid #f1f5f9;padding-top:12px;">
+          <button class="btn-solid-sm" style="width:100%;" ${visibleCondos.length === 0 ? 'disabled' : ''} onclick="openRelatorioDocumentModal('condominio')">📄 Gerar Relatório em PDF</button>
+        </div>
+      </div>
+    `);
+  }
+
+  if (hasAdminPermission('condominos')) {
+    cards.push(`
+      <div class="app-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:14px;">
+        <div>
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+            <div class="shortcut-icon purple" style="flex-shrink:0;">👥</div>
+            <div>
+              <h4 style="font-size:15.5px;font-weight:800;color:#0f172a;margin:0;">Moradores por Condomínio</h4>
+              <p style="font-size:12.5px;color:#64748b;margin:2px 0 0;">Listagem organizada com unidade, CPF e e-mail dos moradores.</p>
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" style="font-size:12px;">Filtrar por condomínio</label>
+            <select id="relMoradoresCondoSelect" class="form-control" onchange="AppState.relatorioCondoFilter=this.value;">
+              ${condoNames.map(cn => `<option value="${escapeAttr(cn)}" ${cn === selectedCondo ? 'selected' : ''}>${cn === 'Todos' ? 'Todos os condomínios' : cn}</option>`).join('')}
             </select>
           </div>
         </div>
-      ` : ''}
-
-      <div class="app-card" style="margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
-        <div style="display:flex;align-items:center;gap:14px;">
-          <div class="shortcut-icon blue">${Icons.building}</div>
-          <div>
-            <h4 style="font-size:17px;font-weight:800;color:#0f172a;">${ins.condoName}</h4>
-            <p style="font-size:13px;color:#1d4ed8;font-weight:600;">${ins.type} · Realizada em ${ins.date} às ${ins.time}</p>
-          </div>
-        </div>
-        <div style="display:flex;gap:10px;align-items:center;">
-          <span class="status-badge ${checkedItems === totalItems && totalItems > 0 ? 'paid' : 'open'}">${ins.status}</span>
-          <button class="btn-solid-sm" onclick="exportInspectionReportPDF()">📄 Exportar / Imprimir PDF</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid #f1f5f9;padding-top:12px;">
+          <button class="btn-solid-sm" style="flex:1;" onclick="openRelatorioDocumentModal('moradores')">📄 Gerar PDF</button>
+          ${typeof window !== 'undefined' && window.XLSX ? `<button class="btn-outline-sm" onclick="exportResidentsBatchExcel()">📊 Excel</button>` : ''}
         </div>
       </div>
+    `);
+  }
 
-      <div class="kpi-grid-2x3">
-        <div class="kpi-card">
-          <div class="kpi-top">✓ Itens Verificados</div>
-          <div class="kpi-number">${checkedItems} / ${totalItems}</div>
-          <div class="kpi-sub">Checklist da vistoria</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-top">⚠️ Pendências Encontradas</div>
-          <div class="kpi-number" style="color:#d97706;">${condoPendings.length}</div>
-          <div class="kpi-sub">Vinculadas ao condomínio</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-top">📊 Índice de Conformidade</div>
-          <div class="kpi-number" style="color:${conformityColor};">${conformity}%</div>
-          <div class="kpi-sub">${checkedItems} de ${totalItems} itens marcados</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-top">👤 Responsável Técnico</div>
-          <div class="kpi-number" style="font-size:18px;margin-top:12px;">${ins.inspector}</div>
-          <div class="kpi-sub">${ins.date}</div>
-        </div>
-      </div>
-
-      ${ins.observations ? `
-        <div class="app-card" style="margin-bottom:20px;">
-          <h4 style="font-size:14px;font-weight:700;margin-bottom:6px;">Observações Técnicas</h4>
-          <p style="font-size:13.5px;color:#334155;line-height:1.5;">${ins.observations}</p>
-        </div>
-      ` : ''}
-
-      <div class="section-header-row">
-        <h3>Checklist da Vistoria (${checkedItems}/${totalItems} OK)</h3>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:20px;">
-        ${(ins.checklist || []).map(item => `
-          <div class="app-card" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;border-color:${item.checked ? '#bbf7d0' : '#fecaca'};background:${item.checked ? '#f0fdf4' : '#fef2f2'};">
+  if (hasAdminPermission('pendencias')) {
+    cards.push(`
+      <div class="app-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:14px;">
+        <div>
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+            <div class="shortcut-icon amber" style="flex-shrink:0;">⚠️</div>
             <div>
-              <div style="font-size:13.5px;font-weight:700;color:#0f172a;">${item.name}</div>
-              ${item.note ? `<div style="font-size:12px;color:#64748b;">${item.note}</div>` : ''}
+              <h4 style="font-size:15.5px;font-weight:800;color:#0f172a;margin:0;">Relatório de Pendências</h4>
+              <p style="font-size:12.5px;color:#64748b;margin:2px 0 0;">Não-conformidades e manutenções por condomínio e status.</p>
             </div>
-            <span class="status-badge ${item.checked ? 'paid' : 'overdue'}">${item.checked ? '✓ Tudo OK' : '⚠️ Pendente'}</span>
           </div>
-        `).join('')}
-      </div>
-
-      <div class="section-header-row">
-        <h3>Fotos Anexadas (${ins.photos.length})</h3>
-      </div>
-      ${ins.photos.length === 0 ? `<p style="font-size:13px;color:#64748b;margin-bottom:20px;">Nenhuma foto registrada nesta vistoria.</p>` : `
-        <div class="cards-grid-list" style="margin-bottom:20px;">
-          ${ins.photos.map(p => `
-            <div class="app-card">
-              ${p.imageData ? `<img src="${p.imageData}" alt="${p.caption}" style="width:100%;max-height:180px;object-fit:cover;border-radius:10px;margin-bottom:10px;border:1px solid #e2e8f0;" />` : ''}
-              <div style="font-size:11.5px;font-weight:700;color:#1d4ed8;">${p.area}</div>
-              <div style="font-size:14px;font-weight:700;color:#0f172a;margin:3px 0;">${p.caption}</div>
-              <div style="font-size:12px;color:#64748b;">${p.date} · <strong>${p.tag}</strong></div>
-            </div>
-          `).join('')}
-        </div>
-      `}
-
-      <div class="section-header-row">
-        <h3>Pendências Encontradas (${condoPendings.length})</h3>
-      </div>
-      ${condoPendings.length === 0 ? `<p style="font-size:13px;color:#64748b;margin-bottom:20px;">Nenhuma pendência registrada para este condomínio.</p>` : `
-        <div class="cards-grid-list" style="margin-bottom:20px;">
-          ${condoPendings.map(p => `
-            <div class="app-card clickable" onclick="openPendingDetailModal('${p.id}')">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <span class="status-badge ${p.status === 'Resolvida' ? 'paid' : p.priority === 'Urgente' ? 'overdue' : 'open'}">
-                  ${p.status === 'Resolvida' ? '✓ Resolvida' : p.priority}
-                </span>
-                <span style="font-size:12px;color:#64748b;">${p.date}</span>
-              </div>
-              <div style="font-size:14px;font-weight:700;color:#0f172a;">${p.title}</div>
-              <div style="font-size:12.5px;color:#475569;margin-top:3px;">${p.subtitle}</div>
-            </div>
-          `).join('')}
-        </div>
-      `}
-    `;
-  }
-
-  if (activeType === 'condominio') {
-    if (visibleCondos.length === 0) {
-      return `
-        ${selectorBar}
-        <div class="empty-state-box">
-          <div class="empty-icon">🏢</div>
-          <h4>Nenhum condomínio cadastrado</h4>
-          <p>Cadastre condomínios para gerar o relatório completo consolidado.</p>
-        </div>
-      `;
-    }
-    const targetCondo = visibleCondos.find(c => c.name === selectedCondoFilter) || visibleCondos[0];
-    const condoNameLower = String(targetCondo.name || '').trim().toLowerCase();
-    const resCount = (AppState.db.residents || []).filter(r => r.condoId === targetCondo.id || String(r.condoName || '').trim().toLowerCase() === condoNameLower).length;
-    const insCount = (AppState.db.inspections || []).filter(i => String(i.condoName || '').trim().toLowerCase() === condoNameLower).length;
-    const penCount = (AppState.db.pendings || []).filter(p => String(p.condoName || '').trim().toLowerCase() === condoNameLower).length;
-    const ticCount = (AppState.db.tickets || []).filter(t => String(t.condoName || '').trim().toLowerCase() === condoNameLower).length;
-
-    return `
-      ${selectorBar}
-      <div class="app-card" style="margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <label style="font-size:13px;font-weight:700;color:#475569;">Condomínio:</label>
-          <select class="form-control" style="max-width:340px;" onchange="AppState.relatorioCondoFilter=this.value; renderAll();">
-            ${visibleCondos.map(c => `
-              <option value="${escapeAttr(c.name)}" ${c.id === targetCondo.id ? 'selected' : ''}>${c.name}</option>
-            `).join('')}
-          </select>
-        </div>
-        <button class="btn-solid-sm" onclick="exportCondoFullReport('${escapeAttr(targetCondo.id)}')">📄 Visualizar / Exportar PDF Completo</button>
-      </div>
-
-      <div class="kpi-grid-2x3">
-        <div class="kpi-card">
-          <div class="kpi-top">🏢 Unidades</div>
-          <div class="kpi-number">${targetCondo.units || 0}</div>
-          <div class="kpi-sub">${targetCondo.city || 'Condomínio'}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-top">👥 Moradores</div>
-          <div class="kpi-number">${resCount}</div>
-          <div class="kpi-sub">Cadastrados no prédio</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-top">📋 Vistorias</div>
-          <div class="kpi-number">${insCount}</div>
-          <div class="kpi-sub">Registradas</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-top">⚠️ Pendências</div>
-          <div class="kpi-number" style="color:${penCount > 0 ? '#dc2626' : '#059669'};">${penCount}</div>
-          <div class="kpi-sub">E ${ticCount} chamado(s)</div>
-        </div>
-      </div>
-    `;
-  }
-
-  if (activeType === 'moradores') {
-    const residentsAll = AppState.db.residents || [];
-    const targetCondos = selectedCondoFilter === 'Todos'
-      ? visibleCondos
-      : visibleCondos.filter(c => c.name === selectedCondoFilter);
-    const filteredResidents = residentsAll.filter(r => {
-      if (selectedCondoFilter === 'Todos') {
-        return visibleCondos.some(c => r.condoId === c.id || String(r.condoName || '').trim().toLowerCase() === String(c.name || '').trim().toLowerCase());
-      }
-      const c = targetCondos[0];
-      return c && (r.condoId === c.id || String(r.condoName || '').trim().toLowerCase() === String(c.name || '').trim().toLowerCase());
-    });
-
-    return `
-      ${selectorBar}
-      <div class="app-card" style="margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <label style="font-size:13px;font-weight:700;color:#475569;">Condomínio:</label>
-          <select class="form-control" style="max-width:300px;" onchange="AppState.relatorioCondoFilter=this.value; renderAll();">
-            ${condoNames.map(cn => `<option value="${escapeAttr(cn)}" ${cn === selectedCondoFilter ? 'selected' : ''}>${cn === 'Todos' ? 'Todos os condomínios' : cn}</option>`).join('')}
-          </select>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn-solid-sm" onclick="exportInspectionReportPDF()">📄 Exportar / Imprimir PDF (${filteredResidents.length})</button>
-          ${typeof window !== 'undefined' && window.XLSX ? `<button class="btn-outline-sm" onclick="exportResidentsBatchExcel()">📊 Exportar Excel</button>` : ''}
-        </div>
-      </div>
-
-      ${filteredResidents.length === 0 ? `
-        <div class="empty-state-box">
-          <div class="empty-icon">👥</div>
-          <h4>Nenhum morador encontrado</h4>
-          <p>Não há moradores cadastrados para o filtro selecionado.</p>
-        </div>
-      ` : `
-        <div class="app-card">
-          <div style="font-size:13px;font-weight:700;color:#334155;margin-bottom:10px;">Prévia do Relatório · ${filteredResidents.length} morador(es)</div>
-          <div style="overflow-x:auto;">
-            <table style="width:100%;border-collapse:collapse;font-size:13px;">
-              <thead>
-                <tr style="border-bottom:2px solid #e2e8f0;text-align:left;color:#475569;">
-                  <th style="padding:8px 6px;">Morador</th>
-                  <th style="padding:8px 6px;">Condomínio</th>
-                  <th style="padding:8px 6px;">Unidade</th>
-                  <th style="padding:8px 6px;">CPF</th>
-                  <th style="padding:8px 6px;">E-mail</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${filteredResidents.slice(0, 50).map(r => `
-                  <tr style="border-bottom:1px solid #f1f5f9;">
-                    <td style="padding:8px 6px;font-weight:700;color:#0f172a;">${r.fullName || '-'}</td>
-                    <td style="padding:8px 6px;color:#334155;">${r.condoName || '-'}</td>
-                    <td style="padding:8px 6px;color:#334155;">${r.unit || '-'}</td>
-                    <td style="padding:8px 6px;color:#64748b;">${r.cpf || '-'}</td>
-                    <td style="padding:8px 6px;color:#64748b;">${r.email || '-'}</td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <select id="relPendCondoSelect" class="form-control" onchange="AppState.relatorioCondoFilter=this.value;">
+              ${condoNames.map(cn => `<option value="${escapeAttr(cn)}" ${cn === selectedCondo ? 'selected' : ''}>${cn === 'Todos' ? 'Todos os condomínios' : cn}</option>`).join('')}
+            </select>
+            <select id="relPendStatusSelect" class="form-control" onchange="AppState.relatorioStatusFilter=this.value;">
+              ${pendStatuses.map(st => `<option value="${escapeAttr(st)}" ${st === AppState.relatorioStatusFilter ? 'selected' : ''}>Status: ${st}</option>`).join('')}
+            </select>
           </div>
-          ${filteredResidents.length > 50 ? `<div style="font-size:12px;color:#64748b;margin-top:8px;">Exibindo 50 de ${filteredResidents.length} na prévia. O PDF exportará todos os ${filteredResidents.length} registros.</div>` : ''}
         </div>
-      `}
-    `;
-  }
-
-  if (activeType === 'pendencias') {
-    const statusOpts = ['Todos', 'Em análise', 'Aprovada', 'Concluída', 'Resolvida'];
-    const selectedStatus = statusOpts.includes(AppState.relatorioStatusFilter) ? AppState.relatorioStatusFilter : 'Todos';
-    const pendings = filterByInspectorCondos(AppState.db.pendings || []).filter(p => {
-      if (selectedCondoFilter !== 'Todos' && String(p.condoName || '').trim().toLowerCase() !== selectedCondoFilter.toLowerCase()) return false;
-      if (selectedStatus !== 'Todos' && p.status !== selectedStatus) return false;
-      return true;
-    });
-
-    return `
-      ${selectorBar}
-      <div class="app-card" style="margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <select class="form-control" style="max-width:240px;" onchange="AppState.relatorioCondoFilter=this.value; renderAll();">
-            ${condoNames.map(cn => `<option value="${escapeAttr(cn)}" ${cn === selectedCondoFilter ? 'selected' : ''}>${cn === 'Todos' ? 'Todos os condomínios' : cn}</option>`).join('')}
-          </select>
-          <select class="form-control" style="max-width:180px;" onchange="AppState.relatorioStatusFilter=this.value; renderAll();">
-            ${statusOpts.map(st => `<option value="${escapeAttr(st)}" ${st === selectedStatus ? 'selected' : ''}>Status: ${st}</option>`).join('')}
-          </select>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid #f1f5f9;padding-top:12px;">
+          <button class="btn-solid-sm" style="width:100%;" onclick="openRelatorioDocumentModal('pendencias')">📄 Gerar Pendências em PDF</button>
         </div>
-        <button class="btn-solid-sm" onclick="exportInspectionReportPDF()">📄 Exportar / Imprimir PDF (${pendings.length})</button>
       </div>
-
-      ${pendings.length === 0 ? `
-        <div class="empty-state-box">
-          <div class="empty-icon">✅</div>
-          <h4>Nenhuma pendência encontrada</h4>
-          <p>Não há pendências para os filtros selecionados.</p>
-        </div>
-      ` : `
-        <div class="cards-grid-list">
-          ${pendings.map(p => `
-            <div class="app-card">
-              <div class="card-row-top">
-                <span class="badge-blue">${p.condoName || '-'} · ${p.priority || p.severity || 'Média'}</span>
-                <span class="status-badge ${p.status === 'Concluída' || p.status === 'Resolvida' ? 'paid' : 'open'}">${p.status}</span>
-              </div>
-              <div style="font-size:14.5px;font-weight:700;color:#0f172a;">${p.title}</div>
-              <div style="font-size:12.5px;color:#475569;margin-top:4px;">${p.subtitle || ''}</div>
-              <div style="font-size:11.5px;color:#64748b;margin-top:6px;">Origem: ${p.origin || 'Vistoria'} · Data: ${p.date || '-'}</div>
-            </div>
-          `).join('')}
-        </div>
-      `}
-    `;
+    `);
   }
 
-  // activeType === 'chamados'
-  const ticketStatuses = ['Todos', 'Aberto', 'Em atendimento', 'Concluído'];
-  const selectedTStatus = ticketStatuses.includes(AppState.relatorioStatusFilter) ? AppState.relatorioStatusFilter : 'Todos';
-  const tickets = filterByInspectorCondos(AppState.db.tickets || []).filter(t => {
-    if (selectedCondoFilter !== 'Todos' && String(t.condoName || '').trim().toLowerCase() !== selectedCondoFilter.toLowerCase()) return false;
-    if (selectedTStatus !== 'Todos' && t.status !== selectedTStatus) return false;
-    return true;
-  });
+  if (hasAdminPermission('chamados')) {
+    cards.push(`
+      <div class="app-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:14px;">
+        <div>
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+            <div class="shortcut-icon blue" style="flex-shrink:0;">📣</div>
+            <div>
+              <h4 style="font-size:15.5px;font-weight:800;color:#0f172a;margin:0;">Relatório de Chamados</h4>
+              <p style="font-size:12.5px;color:#64748b;margin:2px 0 0;">Solicitações de moradores filtradas por condomínio e andamento.</p>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <select id="relChamCondoSelect" class="form-control" onchange="AppState.relatorioCondoFilter=this.value;">
+              ${condoNames.map(cn => `<option value="${escapeAttr(cn)}" ${cn === selectedCondo ? 'selected' : ''}>${cn === 'Todos' ? 'Todos os condomínios' : cn}</option>`).join('')}
+            </select>
+            <select id="relChamStatusSelect" class="form-control" onchange="AppState.relatorioStatusFilter=this.value;">
+              ${ticketStatuses.map(st => `<option value="${escapeAttr(st)}" ${st === AppState.relatorioStatusFilter ? 'selected' : ''}>Status: ${st}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid #f1f5f9;padding-top:12px;">
+          <button class="btn-solid-sm" style="width:100%;" onclick="openRelatorioDocumentModal('chamados')">📄 Gerar Chamados em PDF</button>
+        </div>
+      </div>
+    `);
+  }
 
   return `
-    ${selectorBar}
-    <div class="app-card" style="margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <select class="form-control" style="max-width:240px;" onchange="AppState.relatorioCondoFilter=this.value; renderAll();">
-          ${condoNames.map(cn => `<option value="${escapeAttr(cn)}" ${cn === selectedCondoFilter ? 'selected' : ''}>${cn === 'Todos' ? 'Todos os condomínios' : cn}</option>`).join('')}
-        </select>
-        <select class="form-control" style="max-width:190px;" onchange="AppState.relatorioStatusFilter=this.value; renderAll();">
-          ${ticketStatuses.map(st => `<option value="${escapeAttr(st)}" ${st === selectedTStatus ? 'selected' : ''}>Status: ${st}</option>`).join('')}
-        </select>
+    <div class="app-card" style="margin-bottom:18px;background:linear-gradient(135deg,#eff6ff 0%,#f8fafc 100%);border-color:#bfdbfe;">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div class="shortcut-icon blue">📑</div>
+        <div>
+          <h4 style="font-size:16px;font-weight:800;color:#0f172a;margin:0;">Central de Exportação de Relatórios</h4>
+          <p style="font-size:13px;color:#475569;margin:3px 0 0;">Escolha abaixo o relatório desejado, ajuste os filtros e clique para gerar o documento organizado em PDF.</p>
+        </div>
       </div>
-      <button class="btn-solid-sm" onclick="exportInspectionReportPDF()">📄 Exportar / Imprimir PDF (${tickets.length})</button>
     </div>
 
-    ${tickets.length === 0 ? `
-      <div class="empty-state-box">
-        <div class="empty-icon">📣</div>
-        <h4>Nenhum chamado encontrado</h4>
-        <p>Não há chamados de moradores para os filtros selecionados.</p>
-      </div>
-    ` : `
-      <div class="cards-grid-list">
-        ${tickets.map(t => `
-          <div class="app-card">
-            <div class="card-row-top">
-              <span class="badge-blue">${t.condoName || '-'} · ${t.category || 'Geral'}</span>
-              <span class="status-badge ${t.status === 'Concluído' ? 'paid' : 'open'}">${t.status}</span>
-            </div>
-            <div style="font-size:14.5px;font-weight:700;color:#0f172a;">${t.title}</div>
-            <div style="font-size:12.5px;color:#475569;margin-top:4px;">Unidade ${t.unit || '-'} · ${t.residentName || '-'}</div>
-            <div style="font-size:12px;color:#64748b;margin-top:6px;">${t.description || ''}</div>
-          </div>
-        `).join('')}
-      </div>
-    `}
+    <div class="cards-grid-list">
+      ${cards.join('')}
+    </div>
   `;
 }
 
@@ -7435,6 +7322,9 @@ function buildStructuredRelatorioPrintHtml(type) {
 
 function buildPrintDocumentHtml() {
   if (AppState.activeModal && AppState.activeModal.html) {
+    if (AppState.activeModal.isStructuredPrint) {
+      return AppState.activeModal.html;
+    }
     return `
       <div class="print-doc-header">
         <div>
