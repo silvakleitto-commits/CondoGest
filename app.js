@@ -4774,37 +4774,125 @@ function saveNewInspection() {
   showToast(`Vistoria em ${condoName} agendada!`);
 }
 
-function openAdminNewTicketModal() {
-  const hasCondos = AppState.db.condos.length > 0;
+function snapshotAdminTicketDraft() {
+  AppState.admDraftTicket = {
+    condo: document.getElementById('admTicketCondo')?.value || AppState.admDraftTicket?.condo || '',
+    title: document.getElementById('admTicketTitle')?.value || AppState.admDraftTicket?.title || '',
+    desc: document.getElementById('admTicketDesc')?.value || AppState.admDraftTicket?.desc || '',
+    prio: document.getElementById('admTicketPrio')?.value || AppState.admDraftTicket?.prio || 'Média'
+  };
+}
+
+function handleAdminTicketPhotoSelect(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+
+  snapshotAdminTicketDraft();
+  if (!Array.isArray(AppState.admDraftPhotos)) AppState.admDraftPhotos = [];
+  const name = file.name.slice(0, 22);
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    const img = new Image();
+    img.onload = function() {
+      const maxDim = 800;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      AppState.admDraftPhotos.push({ caption: name, imageData: canvas.toDataURL('image/jpeg', 0.75) });
+      showToast('Foto anexada!');
+      openAdminNewTicketModal(true);
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function removeAdminDraftPhoto(idx) {
+  snapshotAdminTicketDraft();
+  if (Array.isArray(AppState.admDraftPhotos)) {
+    AppState.admDraftPhotos.splice(idx, 1);
+  }
+  openAdminNewTicketModal(true);
+}
+
+function openAdminNewTicketModal(keepDraft = false) {
+  if (!keepDraft) {
+    AppState.admDraftTicket = {};
+    AppState.admDraftPhotos = [];
+  }
+  const availableCondos = filterByInspectorCondos(AppState.db.condos, 'name');
+  const hasCondos = availableCondos.length > 0;
+  const draft = AppState.admDraftTicket || {};
+  const photos = Array.isArray(AppState.admDraftPhotos) ? AppState.admDraftPhotos : [];
+  const selCondo = draft.condo || availableCondos[0]?.name || '';
+  const selPrio = draft.prio || 'Média';
+
   AppState.activeModal = {
-    title: 'Abrir Chamado',
+    title: 'Abrir Chamado / Registrar Pendência',
     html: `
       <div class="form-group">
         <label class="form-label">Condomínio</label>
         ${hasCondos ? `
-          <select id="admTicketCondo" class="form-control">
-            ${AppState.db.condos.map(c => `<option value="${c.name}">${c.name}</option>`).join('')}
+          <select id="admTicketCondo" class="form-control" onchange="snapshotAdminTicketDraft()">
+            ${availableCondos.map(c => `<option value="${escapeAttr(c.name)}" ${c.name === selCondo ? 'selected' : ''}>${c.name}</option>`).join('')}
           </select>
         ` : `
-          <input type="text" id="admTicketCondo" class="form-control" placeholder="Nome do condomínio" value="" />
+          <input type="text" id="admTicketCondo" class="form-control" placeholder="Nome do condomínio" value="${escapeAttr(selCondo)}" oninput="snapshotAdminTicketDraft()" />
         `}
       </div>
+
       <div class="form-group">
-        <label class="form-label">Título da Solicitação / Manutenção</label>
-        <input type="text" id="admTicketTitle" class="form-control" placeholder="Ex: Manutenção portão automático" />
+        <label class="form-label">Fotografias (opcional)</label>
+        <div class="photo-upload-dropzone" onclick="document.getElementById('admTicketPhotoInput').click()">
+          <div style="color:#64748b;margin-bottom:6px;">${Icons.camera}</div>
+          <div style="font-size:13.5px;font-weight:600;color:#334155;">Clique para anexar fotos</div>
+          <div style="font-size:12px;color:#94a3b8;margin-top:2px;">Selecione imagens do seu computador ou celular</div>
+        </div>
+        <input type="file" id="admTicketPhotoInput" accept="image/*" style="display:none;" onchange="handleAdminTicketPhotoSelect(event)" />
+
+        ${photos.length > 0 ? `
+          <div class="photo-preview-strip">
+            ${photos.map((p, idx) => `
+              <div class="photo-thumb-item" onclick="removeAdminDraftPhoto(${idx})" title="Clique para remover">
+                📷 ${p.caption} ✕
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
       </div>
+
       <div class="form-group">
-        <label class="form-label">Descrição</label>
-        <textarea id="admTicketDesc" class="form-control" placeholder="Detalhes do serviço..."></textarea>
+        <label class="form-label">Título do Problema</label>
+        <input type="text" id="admTicketTitle" class="form-control" placeholder="Ex: Vazamento na garagem" value="${escapeAttr(draft.title || '')}" oninput="snapshotAdminTicketDraft()" />
       </div>
+
       <div class="form-group">
-        <label class="form-label">Prioridade</label>
-        <select id="admTicketPrio" class="form-control">
-          <option value="Alta">Alta</option>
-          <option value="Média" selected>Média</option>
-          <option value="Baixa">Baixa</option>
+        <label class="form-label">Descrição Detalhada</label>
+        <textarea id="admTicketDesc" class="form-control" placeholder="Descreva o problema e a localização exata..." oninput="snapshotAdminTicketDraft()">${draft.desc || ''}</textarea>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Prioridade (visível apenas para Gestor / Vistoriador)</label>
+        <select id="admTicketPrio" class="form-control" onchange="snapshotAdminTicketDraft()">
+          <option value="Urgente" ${selPrio === 'Urgente' ? 'selected' : ''}>Urgente</option>
+          <option value="Alta" ${selPrio === 'Alta' ? 'selected' : ''}>Alta</option>
+          <option value="Média" ${selPrio === 'Média' ? 'selected' : ''}>Média</option>
+          <option value="Baixa" ${selPrio === 'Baixa' ? 'selected' : ''}>Baixa</option>
         </select>
       </div>
+
       <button class="btn-primary-blue" onclick="saveAdminNewTicket()">Registrar Chamado</button>
     `
   };
@@ -4812,21 +4900,30 @@ function openAdminNewTicketModal() {
 }
 
 function saveAdminNewTicket() {
-  const condoName = document.getElementById('admTicketCondo').value.trim() || 'Condomínio';
-  const title = document.getElementById('admTicketTitle').value.trim();
-  const description = document.getElementById('admTicketDesc').value.trim() || title;
-  const priority = document.getElementById('admTicketPrio').value;
+  const condoName = document.getElementById('admTicketCondo')?.value.trim() || 'Condomínio';
+  const title = document.getElementById('admTicketTitle')?.value.trim() || '';
+  const description = document.getElementById('admTicketDesc')?.value.trim() || title;
+  const priority = document.getElementById('admTicketPrio')?.value || 'Média';
   if (!title) {
-    showToast('Informe o título do chamado.');
+    showToast('Informe o título do problema.');
     return;
   }
 
   const today = todayFormatted();
   const id = `#CH-${1000 + AppState.db.tickets.length + 1}`;
+  const pendingPriority = (priority === 'Urgente' || priority === 'Alta') ? 'Urgente' : priority;
+  const newPending = createPendingRecord({
+    title,
+    subtitle: description.slice(0, 70),
+    condoName,
+    priority: pendingPriority,
+    origin: `Chamado ${id}`
+  });
+
   const newTicket = {
     id,
     title,
-    category: 'Manutenção Predial',
+    category: 'Geral',
     description,
     date: today,
     shortDate: today.slice(0, 5),
@@ -4836,31 +4933,19 @@ function saveAdminNewTicket() {
     unit: 'Administração',
     author: AppState.db.currentUser.admin.fullName || 'Gestor',
     visibleToResident: true,
-    linkedPendingId: null,
-    photos: [],
-    history: [{ date: today, text: 'Chamado aberto pelo Gestor.' }]
+    linkedPendingId: newPending.id,
+    photos: [...(AppState.admDraftPhotos || [])],
+    history: [{ date: today, text: 'Chamado registrado pela equipe de gestão.' }]
   };
+  newPending.linkedTicketId = newTicket.id;
+
   AppState.db.tickets.unshift(newTicket);
+  AppState.admDraftTicket = {};
+  AppState.admDraftPhotos = [];
   window.CondoData.saveDB(AppState.db);
-  syncAdminRow('tickets', {
-    id: newTicket.id,
-    title: newTicket.title,
-    category: newTicket.category,
-    description: newTicket.description,
-    date: newTicket.date,
-    short_date: newTicket.shortDate,
-    status: newTicket.status,
-    priority: newTicket.priority,
-    condo_name: newTicket.condoName,
-    unit: newTicket.unit,
-    author: newTicket.author,
-    visible_to_resident: newTicket.visibleToResident,
-    linked_pending_id: newTicket.linkedPendingId,
-    photos: newTicket.photos,
-    history: newTicket.history
-  });
+  syncTicketRowCloud(newTicket);
   closeModal();
-  showToast(`Chamado ${id} registrado!`);
+  showToast(`Chamado ${id} e pendência registrados!`);
 }
 
 function exportInspectionReportPDF() {
