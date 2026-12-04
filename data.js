@@ -352,14 +352,22 @@ async function fetchSyndicWorkspaceCloud(syndicId) {
       origin: p.origin,
       linkedTicketId: p.linked_ticket_id
     })),
-    documents: (documentsRes.data || []).map(d => ({
-      id: d.id,
-      title: d.title,
-      category: d.category,
-      size: d.size,
-      updatedAt: d.updated_at,
-      summary: d.summary
-    })),
+    documents: (documentsRes.data || []).map(d => {
+      const rawSize = String(d.size || 'PDF');
+      const [baseSize, encodedCondos] = rawSize.split('|');
+      const targetCondos = encodedCondos
+        ? encodedCondos.split(',').map(s => s.trim()).filter(Boolean)
+        : ['Todos'];
+      return {
+        id: d.id,
+        title: d.title,
+        category: d.category,
+        size: baseSize || 'PDF',
+        targetCondos: targetCondos.length ? targetCondos : ['Todos'],
+        updatedAt: d.updated_at,
+        summary: d.summary
+      };
+    }),
     spaces: (spacesRes.data || []).map(s => ({
       id: s.id,
       condoName: s.condo_name || 'Todos',
