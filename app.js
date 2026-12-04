@@ -3331,7 +3331,7 @@ function renderAdmCondominosImport() {
         <div>
           <h4 style="font-size:16px;font-weight:800;color:#0f172a;">Importar Moradores em Lote</h4>
           <p style="font-size:13px;color:#475569;margin-top:3px;">
-            Envie uma planilha <strong>Excel (.xlsx / .xls)</strong>, <strong>CSV</strong> ou <strong>TXT</strong> com Nome e CPF (Unidade e E-mail são opcionais).
+            Envie uma planilha <strong>Excel (.xlsx / .xls)</strong>, <strong>CSV</strong> ou <strong>TXT</strong> com Nome e CPF (Unidade é opcional).
           </p>
         </div>
         <button class="btn-outline-sm" onclick="downloadResidentsTemplateCSV()">📄 Baixar Modelo (.csv)</button>
@@ -3359,7 +3359,7 @@ function renderAdmCondominosImport() {
           <div class="photo-upload-dropzone" onclick="document.getElementById('residentsImportFile').click()">
             <div style="font-size:26px;margin-bottom:6px;">📂</div>
             <div style="font-size:13.5px;font-weight:700;color:#334155;">Clique para selecionar o documento</div>
-            <div style="font-size:12px;color:#64748b;margin-top:3px;">Colunas: Nome, CPF (e opcionalmente Unidade, E-mail)</div>
+            <div style="font-size:12px;color:#64748b;margin-top:3px;">Colunas: Nome, CPF (e opcionalmente Unidade)</div>
           </div>
           <input type="file" id="residentsImportFile" accept=".xlsx,.xls,.csv,.txt" style="display:none;" onchange="handleResidentsImportFile(event)" />
         </div>
@@ -3583,7 +3583,7 @@ function clearResidentsImportPreview() {
 }
 
 function downloadResidentsTemplateCSV() {
-  const csv = '\uFEFFNome;CPF;Unidade;E-mail\nMaria da Silva;123.456.789-00;Apto 101 - Bloco A;maria@email.com\nJoão Souza;987.654.321-00;Apto 102 - Bloco A;\n';
+  const csv = '\uFEFFNome;CPF;Unidade\nMaria da Silva;123.456.789-00;Apto 101 - Bloco A\nJoão Souza;987.654.321-00;Apto 102 - Bloco A\n';
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -6304,10 +6304,6 @@ function openNewResidentModal(defaultCondoId = '') {
         <label class="form-label">Unidade / Apartamento</label>
         <input type="text" id="newResUnit" class="form-control" placeholder="Ex: Apto. 101 - Torre A" />
       </div>
-      <div class="form-group">
-        <label class="form-label">E-mail (opcional)</label>
-        <input type="email" id="newResEmail" class="form-control" placeholder="morador@email.com" />
-      </div>
       <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;cursor:pointer;margin-bottom:14px;">
         <input type="checkbox" id="newResIsOwner" />
         <span style="font-size:13.5px;font-weight:700;color:#0f172a;">🏠 Proprietário</span>
@@ -6327,7 +6323,7 @@ async function saveNewResident() {
   const fullName = document.getElementById('newResName')?.value.trim() || '';
   const cpf = document.getElementById('newResCpf')?.value.trim() || '';
   const unit = document.getElementById('newResUnit')?.value.trim() || '';
-  const email = document.getElementById('newResEmail')?.value.trim() || '';
+  const email = '';
   const isOwner = Boolean(document.getElementById('newResIsOwner')?.checked);
   const cleanCpf = cpf.replace(/\D/g, '');
 
