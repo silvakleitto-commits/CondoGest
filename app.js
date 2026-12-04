@@ -578,6 +578,9 @@ function navigateResident(screen) {
   AppState.residentScreen = screen;
   AppState.activeModal = null;
   renderAll();
+  if (screen === 'res-meus-chamados' || screen === 'res-home') {
+    refreshResidentWorkspaceCloud(true);
+  }
 }
 
 function navigateAdmin(screen) {
@@ -4465,7 +4468,7 @@ function openTicketModal(side, ticketId) {
 
 function syncTicketRowCloud(t) {
   if (!t) return;
-  syncAdminRow('tickets', {
+  const row = {
     id: t.id,
     title: t.title,
     category: t.category,
@@ -4481,7 +4484,11 @@ function syncTicketRowCloud(t) {
     linked_pending_id: t.linkedPendingId,
     photos: t.photos,
     history: t.history
-  });
+  };
+  if (t.residentCpf) {
+    row.resident_cpf = t.residentCpf;
+  }
+  syncAdminRow('tickets', row);
 }
 
 function classifyAndSetTicketDeadline(ticketId) {
@@ -4529,28 +4536,13 @@ function updateTicketStatus(ticketId, newStatus) {
   const t = AppState.db.tickets.find(x => x.id === ticketId);
   if (!t) return;
   t.status = newStatus;
+  if (!Array.isArray(t.history)) t.history = [];
   t.history.push({
     date: todayFormatted(),
     text: `Status alterado pelo Gestor para "${newStatus}".`
   });
 
-  syncAdminRow('tickets', {
-    id: t.id,
-    title: t.title,
-    category: t.category,
-    description: t.description,
-    date: t.date,
-    short_date: t.shortDate,
-    status: t.status,
-    priority: t.priority,
-    condo_name: t.condoName,
-    unit: t.unit,
-    author: t.author,
-    visible_to_resident: t.visibleToResident,
-    linked_pending_id: t.linkedPendingId,
-    photos: t.photos,
-    history: t.history
-  });
+  syncTicketRowCloud(t);
 
   if (t.linkedPendingId) {
     const p = AppState.db.pendings.find(x => x.id === t.linkedPendingId);
@@ -5464,15 +5456,49 @@ async function refreshAdminWorkspaceCloud(skipRenderIfModal = false) {
   }
 }
 
+async function refreshResidentWorkspaceCloud(skipRenderIfModal = false) {
+  const resAuth = AppState.db.session?.residentAuth;
+  if (
+    window.CondoCloud &&
+    window.CondoCloud.isCloudEnabled() &&
+    AppState.db.session?.isLoggedIn &&
+    AppState.db.session?.activeRole === 'resident' &&
+    resAuth?.cpf &&
+    resAuth?.password
+  ) {
+    const res = await window.CondoCloud.loginResidentCloud({
+      cpf: resAuth.cpf,
+      password: resAuth.password
+    });
+    if (res && res.ok && res.resident) {
+      AppState.db.currentUser.resident = res.resident;
+      AppState.db.condos = res.condos || [];
+      AppState.db.boletos = res.boletos || [];
+      AppState.db.tickets = res.tickets || [];
+      AppState.db.documents = res.documents || [];
+      AppState.db.spaces = res.spaces || [];
+      AppState.db.notices = res.notices || [];
+      window.CondoData.saveDB(AppState.db);
+      if (!(skipRenderIfModal && AppState.activeModal)) {
+        renderAll();
+      }
+    }
+  }
+}
+
 window.addEventListener('DOMContentLoaded', async () => {
   if (AppState.db.session && AppState.db.session.isLoggedIn && AppState.db.session.activeRole) {
     AppState.viewMode = AppState.db.session.activeRole;
   }
   renderAll();
 
-  await refreshAdminWorkspaceCloud(false);
+  await Promise.all([
+    refreshAdminWorkspaceCloud(false),
+    refreshResidentWorkspaceCloud(false)
+  ]);
 
   setInterval(() => {
     refreshAdminWorkspaceCloud(true);
+    refreshResidentWorkspaceCloud(true);
   }, 20000);
 });

@@ -321,6 +321,7 @@ async function fetchSyndicWorkspaceCloud(syndicId) {
       condoName: t.condo_name,
       unit: t.unit,
       author: t.author,
+      residentCpf: t.resident_cpf || '',
       visibleToResident: t.visible_to_resident,
       linkedPendingId: t.linked_pending_id,
       photos: t.photos || [],
