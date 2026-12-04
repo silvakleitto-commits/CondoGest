@@ -27,6 +27,7 @@ const AppState = {
 
   condosTab: 'Ativos',
   condosSearch: '',
+  selectedCondoId: null,
   condominosTab: 'Lista', // 'Lista' | 'Importar'
   condominosSearch: '',
   condominosCondoFilter: 'Todos',
@@ -586,6 +587,7 @@ function navigateResident(screen) {
 function navigateAdmin(screen) {
   AppState.viewMode = 'admin';
   AppState.adminScreen = screen;
+  AppState.selectedCondoId = null;
   AppState.activeModal = null;
   renderAll();
 }
@@ -909,6 +911,10 @@ function getResidentPageHeading() {
 }
 
 function getAdminPageHeading() {
+  if (AppState.adminScreen === 'adm-condominios' && AppState.selectedCondoId) {
+    const c = (AppState.db.condos || []).find(x => x.id === AppState.selectedCondoId);
+    if (c) return `Dashboard — ${c.name}`;
+  }
   const map = {
     'adm-dashboard': isInspectorUser() ? 'Painel do Vistoriador' : 'Painel Executivo da Gestão',
     'adm-condominios': 'Condomínios Administrados',
@@ -2095,7 +2101,189 @@ function renderAdmDashboard() {
   `;
 }
 
+function openCondoDashboard(condoId) {
+  AppState.selectedCondoId = condoId;
+  AppState.activeModal = null;
+  renderAll();
+}
+
+function renderCondoDashboard(c) {
+  const condoNameLower = String(c.name || '').trim().toLowerCase();
+  const condoResidents = (AppState.db.residents || []).filter(r =>
+    r.condoId === c.id || String(r.condoName || '').trim().toLowerCase() === condoNameLower
+  );
+  const totalUnits = Number(c.units || 0);
+  const occupiedSet = new Set(
+    condoResidents
+      .map(r => String(r.unit || '').trim().toLowerCase())
+      .filter(u => u && u !== 'a definir')
+  );
+  const rawOccupied = occupiedSet.size > 0 ? occupiedSet.size : condoResidents.length;
+  const occupiedUnits = totalUnits > 0 ? Math.min(totalUnits, rawOccupied) : rawOccupied;
+  const vacantUnits = Math.max(0, totalUnits - occupiedUnits);
+
+  const condoInspections = (AppState.db.inspections || []).filter(i =>
+    String(i.condoName || '').trim().toLowerCase() === condoNameLower
+  );
+  const doneInspections = condoInspections.filter(i => i.status === 'Concluída').length;
+  const pendInspections = condoInspections.length - doneInspections;
+
+  const condoTickets = (AppState.db.tickets || []).filter(t =>
+    String(t.condoName || '').trim().toLowerCase() === condoNameLower
+  );
+  const openTicketsList = condoTickets.filter(t => t.status !== 'Concluído');
+  const newTicketsCount = condoTickets.filter(t => String(t.status || '').trim().toLowerCase() === 'aberto').length;
+  const doneTicketsCount = condoTickets.filter(t => t.status === 'Concluído').length;
+
+  const condoPendings = (AppState.db.pendings || []).filter(p =>
+    String(p.condoName || '').trim().toLowerCase() === condoNameLower
+  );
+  const openPendingsList = condoPendings.filter(p => p.status !== 'Resolvida');
+  const urgentPendingsCount = openPendingsList.filter(p => p.priority === 'Urgente').length;
+  const resolvedPendingsCount = condoPendings.filter(p => p.status === 'Resolvida').length;
+
+  const conformity = Number(c.conformity !== undefined ? c.conformity : 100);
+
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+      <button class="btn-outline-sm" onclick="AppState.selectedCondoId=null; renderAll();">
+        ← Voltar para Condomínios
+      </button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-solid-sm" onclick="openNewResidentModal('${c.id}')">👥 + Condômino</button>
+        <button class="btn-outline-sm" onclick="openNewInspectionModal('${escapeAttr(c.name)}')">📋 Agendar Vistoria</button>
+        <button class="btn-outline-sm" onclick="openNewPendingModal('${escapeAttr(c.name)}')">⚠️ + Pendência</button>
+        <button class="btn-outline-sm" onclick="openCondoDetailModal('${c.id}')">⚙️ Gerenciar / Excluir</button>
+      </div>
+    </div>
+
+    <div class="app-card" style="margin-bottom:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:14px;">
+          <div class="shortcut-icon blue" style="flex-shrink:0;">${Icons.building}</div>
+          <div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <h3 style="font-size:18px;font-weight:800;color:#0f172a;">${c.name}</h3>
+              <span class="status-badge ${c.status === 'Ativo' ? 'paid' : 'open'}">${c.status}</span>
+            </div>
+            <p style="font-size:13px;color:#475569;margin-top:4px;">
+              📍 ${c.address || c.city || 'Endereço não informado'}${c.city && c.address ? ` · ${c.city}` : ''}
+            </p>
+            <p style="font-size:12.5px;color:#64748b;margin-top:2px;">
+              👤 Síndico: <strong>${c.syndic || 'Não informado'}</strong>
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="kpi-grid-2x3">
+      <div class="kpi-card" onclick="AppState.condominosCondoFilter='${escapeAttr(c.id)}'; navigateAdmin('adm-condominos');">
+        <div class="kpi-top">🔑 Unidades (${totalUnits})</div>
+        <div class="kpi-number">${occupiedUnits} <span style="font-size:14px;font-weight:600;color:#64748b;">ocupadas</span></div>
+        <div class="kpi-sub ${vacantUnits > 0 ? 'warn' : 'pos'}">${vacantUnits} para locação</div>
+      </div>
+
+      <div class="kpi-card" onclick="AppState.condominosCondoFilter='${escapeAttr(c.id)}'; navigateAdmin('adm-condominos');">
+        <div class="kpi-top">👥 Condôminos</div>
+        <div class="kpi-number">${condoResidents.length}</div>
+        <div class="kpi-sub pos">Gerenciar moradores →</div>
+      </div>
+
+      <div class="kpi-card" onclick="navigateAdmin('adm-agenda')">
+        <div class="kpi-top">📋 Vistorias</div>
+        <div class="kpi-number">${condoInspections.length}</div>
+        <div class="kpi-sub pos">${doneInspections} concluídas · ${pendInspections} agendadas</div>
+      </div>
+
+      <div class="kpi-card" onclick="navigateAdmin('adm-chamados')">
+        <div class="kpi-top">🔧 Chamados</div>
+        <div class="kpi-number">${openTicketsList.length}</div>
+        <div class="kpi-sub ${newTicketsCount > 0 ? 'warn' : 'pos'}">${newTicketsCount} novos · ${doneTicketsCount} concluídos</div>
+      </div>
+
+      <div class="kpi-card" onclick="AppState.admPendingsCondoFilter='${escapeAttr(c.name)}'; navigateAdmin('adm-pendencias');">
+        <div class="kpi-top">⚠️ Pendências</div>
+        <div class="kpi-number">${openPendingsList.length}</div>
+        <div class="kpi-sub ${urgentPendingsCount > 0 ? 'warn' : 'pos'}">${urgentPendingsCount} urgentes · ${resolvedPendingsCount} concluídas</div>
+      </div>
+
+      <div class="kpi-card" onclick="openCondoDetailModal('${c.id}')">
+        <div class="kpi-top">📊 Conformidade</div>
+        <div class="kpi-number">${conformity}%</div>
+        <div class="kpi-sub ${conformity >= 80 ? 'pos' : 'warn'}">Status: ${c.status}</div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:18px;">
+      <div class="app-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <h4 style="font-size:15px;font-weight:700;color:#0f172a;">⚠️ Pendências em Aberto (${openPendingsList.length})</h4>
+          <button class="btn-outline-sm" onclick="AppState.admPendingsCondoFilter='${escapeAttr(c.name)}'; navigateAdmin('adm-pendencias');">Ver todas →</button>
+        </div>
+        ${openPendingsList.length === 0 ? `
+          <p style="font-size:13px;color:#64748b;">Nenhuma pendência em aberto neste condomínio.</p>
+        ` : openPendingsList.slice(0, 5).map(p => `
+          <div class="clickable" onclick="openPendingDetailModal('${p.id}')" style="padding:10px;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:8px;background:#f8fafc;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <strong style="font-size:13.5px;color:#0f172a;">${p.title}</strong>
+              <span class="status-badge ${p.priority === 'Urgente' ? 'overdue' : p.priority === 'Baixa' ? 'info' : 'open'}">${p.priority}</span>
+            </div>
+            <div style="font-size:12px;color:#64748b;margin-top:4px;">${p.subtitle}</div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="app-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <h4 style="font-size:15px;font-weight:700;color:#0f172a;">🔧 Chamados Recentes (${condoTickets.length})</h4>
+          <button class="btn-outline-sm" onclick="navigateAdmin('adm-chamados');">Ver todos →</button>
+        </div>
+        ${condoTickets.length === 0 ? `
+          <p style="font-size:13px;color:#64748b;">Nenhum chamado registrado neste condomínio.</p>
+        ` : condoTickets.slice(0, 5).map(t => `
+          <div class="clickable" onclick="openTicketModal('admin', '${t.id}')" style="padding:10px;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:8px;background:#f8fafc;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <strong style="font-size:13.5px;color:#0f172a;">${t.id} · ${t.title}</strong>
+              <span class="status-badge ${t.status === 'Concluído' ? 'paid' : t.status === 'Em andamento' ? 'open' : 'info'}">${t.status}</span>
+            </div>
+            <div style="font-size:12px;color:#64748b;margin-top:4px;">Unidade ${t.unit || '-'} · ${t.author || 'Morador'} · ${t.date}</div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="app-card" style="margin-top:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h4 style="font-size:15px;font-weight:700;color:#0f172a;">📋 Vistorias do Condomínio (${condoInspections.length})</h4>
+        <button class="btn-outline-sm" onclick="navigateAdmin('adm-agenda');">Abrir Agenda →</button>
+      </div>
+      ${condoInspections.length === 0 ? `
+        <p style="font-size:13px;color:#64748b;">Nenhuma vistoria agendada ou realizada para este condomínio.</p>
+      ` : `
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;">
+          ${condoInspections.slice(0, 6).map(ins => `
+            <div class="clickable" onclick="AppState.activeInspectionId='${ins.id}'; navigateAdmin('adm-vistoria');" style="padding:10px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <strong style="font-size:13px;color:#0f172a;">${ins.type || 'Vistoria'}</strong>
+                <span class="status-badge ${ins.status === 'Concluída' ? 'paid' : 'open'}">${ins.status}</span>
+              </div>
+              <div style="font-size:12px;color:#64748b;margin-top:4px;">📅 ${ins.date}${ins.time ? ` às ${ins.time}` : ''} · ${ins.inspector || 'Vistoriador'}</div>
+            </div>
+          `).join('')}
+        </div>
+      `}
+    </div>
+  `;
+}
+
 function renderAdmCondominios() {
+  if (AppState.selectedCondoId) {
+    const selectedCondo = (AppState.db.condos || []).find(c => c.id === AppState.selectedCondoId);
+    if (selectedCondo) return renderCondoDashboard(selectedCondo);
+    AppState.selectedCondoId = null;
+  }
+
   const activeCount = AppState.db.condos.filter(c => c.status === 'Ativo').length;
   const inactiveCount = AppState.db.condos.filter(c => c.status !== 'Ativo').length;
   const condos = AppState.db.condos.filter(c => {
@@ -2141,7 +2329,7 @@ function renderAdmCondominios() {
     ` : `
       <div class="cards-grid-list">
         ${condos.map(c => `
-          <div class="app-card clickable" onclick="openCondoDetailModal('${c.id}')">
+          <div class="app-card clickable" onclick="openCondoDashboard('${c.id}')">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
               <div style="display:flex;align-items:center;gap:14px;">
                 <div class="shortcut-icon blue" style="flex-shrink:0;">${Icons.building}</div>
@@ -4915,6 +5103,7 @@ function openCondoDetailModal(condoId) {
 }
 
 function deleteCondo(condoId) {
+  if (AppState.selectedCondoId === condoId) AppState.selectedCondoId = null;
   AppState.db.condos = AppState.db.condos.filter(c => c.id !== condoId);
   AppState.db.residents = (AppState.db.residents || []).filter(r => r.condoId !== condoId);
   window.CondoData.saveDB(AppState.db);
