@@ -5719,6 +5719,43 @@ function getAvailableEmergencyContactsForCondo(condoName) {
   return filtered.length > 0 ? filtered : all;
 }
 
+async function copyImageDataToClipboard(imageData) {
+  if (!imageData || typeof navigator === 'undefined' || !navigator.clipboard || typeof ClipboardItem === 'undefined') {
+    return false;
+  }
+  try {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = imageData;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const pngBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!pngBlob) return false;
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function copyPendingPhoto(pendId, idx) {
+  const p = (AppState.db.pendings || []).find(x => x.id === pendId);
+  if (!p) return;
+  const linkedTicket = p.linkedTicketId ? (AppState.db.tickets || []).find(t => t.id === p.linkedTicketId) : null;
+  const photos = getPendingPhotos(p, linkedTicket);
+  const ph = photos[idx];
+  if (!ph || !ph.imageData) return;
+  const ok = await copyImageDataToClipboard(ph.imageData);
+  showToast(ok ? 'Imagem copiada! Cole (Ctrl+V) no WhatsApp.' : 'Não foi possível copiar automaticamente. Use o botão Baixar.');
+}
+
 function dispatchPendingWhatsApp(pendId) {
   const p = (AppState.db.pendings || []).find(x => x.id === pendId);
   if (!p) return;
@@ -5743,32 +5780,32 @@ function dispatchPendingWhatsApp(pendId) {
   if (dlInfo.extendedText) deadlineParts.push(dlInfo.extendedText);
   const deadlineText = deadlineParts.length > 0 ? deadlineParts.join(' · ') : 'A definir';
 
-  const photoCaptions = photos
-    .map((ph, idx) => ph.caption || `Foto ${idx + 1}`)
-    .slice(0, 5)
-    .join(', ');
-  const photoText = photos.length > 0
-    ? `${photos.length} foto(s) registrada(s) no sistema${photoCaptions ? ` (${photoCaptions})` : ''}`
-    : 'Sem foto anexada';
-
   const msg = [
-    `🚨 *DIRECIONAMENTO DE PENDÊNCIA*`,
-    `🏢 *Edifício:* ${p.condoName || 'Condomínio'}`,
-    `🚪 *Unidade:* ${unitText}`,
-    `📌 *Pendência:* ${p.title || '-'}`,
-    `📝 *Resumo:* ${p.subtitle || '-'}`,
-    `⚡ *Prioridade:* ${p.priority || 'Média'}`,
-    `⏱️ *Prazo:* ${deadlineText}`,
-    `📷 *Registro fotográfico:* ${photoText}`,
-    ``,
-    `Enviado para: ${contact.name} (${contact.category || 'Geral'})`
+    `*DIRECIONAMENTO DE PENDÊNCIA*`,
+    `*Edifício:* ${p.condoName || 'Condomínio'}`,
+    `*Unidade:* ${unitText}`,
+    `*Pendência:* ${p.title || '-'}`,
+    `*Resumo:* ${p.subtitle || '-'}`,
+    `*Prioridade:* ${p.priority || 'Média'}`,
+    `*Prazo:* ${deadlineText}`
   ].join('\n');
 
   const url = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
   if (typeof window !== 'undefined' && typeof window.open === 'function') {
     window.open(url, '_blank', 'noopener');
   }
-  showToast(`Direcionando pendência para ${contact.name} no WhatsApp!`);
+
+  const firstPhotoWithData = photos.find(ph => ph && ph.imageData);
+  if (firstPhotoWithData) {
+    copyImageDataToClipboard(firstPhotoWithData.imageData).then(copied => {
+      showToast(copied
+        ? `WhatsApp aberto! Foto copiada — cole (Ctrl+V) na conversa para enviar a imagem.`
+        : `WhatsApp aberto para ${contact.name}!`
+      );
+    });
+  } else {
+    showToast(`Direcionando pendência para ${contact.name} no WhatsApp!`);
+  }
   return url;
 }
 
@@ -5837,11 +5874,15 @@ function openPendingDetailModal(pendId) {
 
       ${photos.length > 0 ? `
         <div style="margin-bottom:14px;">
-          <label class="form-label">📷 Registro Fotográfico (${photos.length})</label>
-          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px;">
-            ${photos.map(ph => ph.imageData ? `
+          <label class="form-label">📷 Registro Fotográfico (${photos.length}) — clique em Copiar e cole (Ctrl+V) no WhatsApp</label>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;">
+            ${photos.map((ph, idx) => ph.imageData ? `
               <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;background:#f8fafc;">
-                <img src="${ph.imageData}" alt="${escapeAttr(ph.caption || 'Foto')}" style="width:100%;height:70px;object-fit:cover;display:block;" />
+                <img src="${ph.imageData}" alt="${escapeAttr(ph.caption || 'Foto')}" style="width:100%;height:74px;object-fit:cover;display:block;" />
+                <div style="display:flex;gap:4px;padding:4px;">
+                  <button type="button" class="btn-outline-sm" style="flex:1;padding:2px 4px;font-size:10.5px;" onclick="copyPendingPhoto('${p.id}', ${idx})">📋 Copiar</button>
+                  <a href="${ph.imageData}" download="${escapeAttr(ph.caption || `pendencia_${idx + 1}.jpg`)}" class="btn-outline-sm" style="padding:2px 6px;font-size:10.5px;text-decoration:none;">⬇️</a>
+                </div>
               </div>
             ` : `
               <div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px;font-size:11px;color:#475569;background:#f8fafc;">📷 ${ph.caption || 'Foto'}</div>
