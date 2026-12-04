@@ -37,6 +37,7 @@ const AppState = {
   admCalendarYear: new Date().getFullYear(),
   admCalendarMonth: new Date().getMonth(),
   importCondoId: '',
+  importIsOwner: false,
   importPasteText: '',
   importPreviewRows: [],
   importInProgress: false,
@@ -857,7 +858,7 @@ function renderAdminSidebarLinks() {
     ['adm-dashboard', Icons.home, 'Dashboard Geral', 'dashboard'],
     ['adm-vistoria', Icons.clipboard, 'Executar Vistoria', 'vistoria'],
     ['adm-condominios', Icons.building, 'Condomínios', 'condominios'],
-    ['adm-condominos', Icons.users, 'Condôminos', 'condominos'],
+    ['adm-condominos', Icons.users, 'Moradores', 'condominos'],
     ['adm-areas-comuns', Icons.calendar, 'Área Comum', 'espacos'],
     ['adm-emergencia', Icons.phone, 'Contato de Emergência', 'emergencia'],
     ['adm-equipe', Icons.users, 'Equipe / Vistoriadores', 'equipe'],
@@ -929,7 +930,7 @@ function getAdminPageHeading() {
   const map = {
     'adm-dashboard': isInspectorUser() ? 'Painel do Vistoriador' : 'Painel Executivo da Gestão',
     'adm-condominios': 'Condomínios Administrados',
-    'adm-condominos': 'Condôminos e Moradores',
+    'adm-condominos': 'Moradores',
     'adm-areas-comuns': 'Áreas Comuns e Reservas',
     'adm-emergencia': 'Contatos de Emergência',
     'adm-equipe': 'Equipe e Permissões de Vistoriadores',
@@ -2053,7 +2054,7 @@ function renderAdmDashboard() {
         </div>
 
         <div class="kpi-card" onclick="navigateAdmin('adm-condominos')">
-          <div class="kpi-top">👥 Condôminos</div>
+          <div class="kpi-top">👥 Moradores</div>
           <div class="kpi-number">${totalResidents}</div>
           <div class="kpi-sub pos">Cadastrar moradores →</div>
         </div>
@@ -2111,7 +2112,7 @@ function renderAdmDashboard() {
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;">
       ${!isInsp ? `
         <button class="btn-outline-sm" style="padding:14px;" onclick="openNewCondoModal()">🏢 + Cadastrar Condomínio</button>
-        <button class="btn-outline-sm" style="padding:14px;" onclick="openNewResidentModal()">👥 + Cadastrar Condômino</button>
+        <button class="btn-outline-sm" style="padding:14px;" onclick="openNewResidentModal()">👥 + Cadastrar Morador</button>
         <button class="btn-outline-sm" style="padding:14px;" onclick="navigateAdmin('adm-equipe')">🛡️ Gerenciar Equipe</button>
       ` : ''}
       ${hasAdminPermission('agenda') ? `<button class="btn-outline-sm" style="padding:14px;" onclick="openNewInspectionModal()">📋 + Agendar Vistoria</button>` : ''}
@@ -2180,7 +2181,7 @@ function renderCondoDashboard(c) {
         ← Voltar para Condomínios
       </button>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn-solid-sm" onclick="openNewResidentModal('${c.id}')">👥 + Condômino</button>
+        <button class="btn-solid-sm" onclick="openNewResidentModal('${c.id}')">👥 + Morador</button>
         <button class="btn-outline-sm" onclick="openNewSpaceModal('${escapeAttr(c.name)}')">📅 + Área Comum</button>
         <button class="btn-outline-sm" onclick="openNewInspectionModal('${escapeAttr(c.name)}')">📋 Agendar Vistoria</button>
         <button class="btn-outline-sm" onclick="openNewPendingModal('${escapeAttr(c.name)}')">⚠️ + Pendência</button>
@@ -2217,7 +2218,7 @@ function renderCondoDashboard(c) {
       </div>
 
       <div class="kpi-card" onclick="AppState.condominosCondoFilter='${escapeAttr(c.id)}'; navigateAdmin('adm-condominos');">
-        <div class="kpi-top">👥 Condôminos</div>
+        <div class="kpi-top">👥 Moradores</div>
         <div class="kpi-number">${condoResidents.length}</div>
         <div class="kpi-sub pos">Gerenciar moradores →</div>
       </div>
@@ -3236,7 +3237,7 @@ function renderAdmCondominos() {
     <div class="section-header-row">
       <div class="filter-tabs" style="margin-bottom:0;">
         <button class="filter-pill ${activeTab === 'Lista' ? 'active' : ''}" onclick="AppState.condominosTab='Lista'; renderAll();">
-          👥 Lista de Condôminos (${residentsAll.length})
+          👥 Lista de Moradores (${residentsAll.length})
         </button>
         <button class="filter-pill ${activeTab === 'Importar' ? 'active' : ''}" onclick="AppState.condominosTab='Importar'; renderAll();">
           📥 Importar em Lote
@@ -3247,7 +3248,7 @@ function renderAdmCondominos() {
       </div>
 
       ${hasCondos ? `
-        <button class="btn-solid-sm" onclick="openNewResidentModal()">+ Cadastrar Condômino</button>
+        <button class="btn-solid-sm" onclick="openNewResidentModal()">+ Cadastrar Morador</button>
       ` : `
         <button class="btn-solid-sm" onclick="openNewCondoModal()">+ Cadastrar Condomínio Primeiro</button>
       `}
@@ -3257,7 +3258,7 @@ function renderAdmCondominos() {
       <div class="empty-state-box">
         <div class="empty-icon">🏢</div>
         <h4>Cadastre um condomínio primeiro</h4>
-        <p>Para cadastrar, importar ou exportar seus condôminos, primeiro cadastre ao menos um condomínio.</p>
+        <p>Para cadastrar, importar ou exportar seus moradores, primeiro cadastre ao menos um condomínio.</p>
         <button class="btn-solid-sm" onclick="openNewCondoModal()">+ Cadastrar Primeiro Condomínio</button>
       </div>
     ` : activeTab === 'Importar' ? renderAdmCondominosImport() : activeTab === 'Exportar' ? renderAdmCondominosExport() : `
@@ -3284,10 +3285,10 @@ function renderAdmCondominos() {
       ${residents.length === 0 ? `
         <div class="empty-state-box">
           <div class="empty-icon">👥</div>
-          <h4>Nenhum condômino cadastrado</h4>
+          <h4>Nenhum morador cadastrado</h4>
           <p>Cadastre um morador manualmente ou use a aba <strong>Importar em Lote</strong> para subir sua planilha de uma vez.</p>
           <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
-            <button class="btn-solid-sm" onclick="openNewResidentModal()">+ Cadastrar Condômino</button>
+            <button class="btn-solid-sm" onclick="openNewResidentModal()">+ Cadastrar Morador</button>
             <button class="btn-outline-sm" onclick="AppState.condominosTab='Importar'; renderAll();">📥 Importar Planilha / Lista</button>
           </div>
         </div>
@@ -3299,7 +3300,10 @@ function renderAdmCondominos() {
                 <div style="display:flex;align-items:center;gap:14px;">
                   <div class="shortcut-icon green" style="flex-shrink:0;">${Icons.users}</div>
                   <div>
-                    <h4 style="font-size:15px;font-weight:700;color:#0f172a;">${r.fullName}</h4>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <h4 style="font-size:15px;font-weight:700;color:#0f172a;">${r.fullName}</h4>
+                      ${r.isOwner ? `<span class="status-badge info">🏠 Proprietário</span>` : ''}
+                    </div>
                     <p style="font-size:12.5px;color:#64748b;">CPF: ${r.cpf}${r.email ? ` · ${r.email}` : ''}</p>
                     <p style="font-size:12.5px;font-weight:600;color:#334155;margin-top:3px;">🏢 ${r.condoName} · 🔑 ${r.unit}</p>
                   </div>
@@ -3343,6 +3347,11 @@ function renderAdmCondominosImport() {
           ${condos.map(c => `<option value="${c.id}" ${c.id === selectedCondoId ? 'selected' : ''}>${c.name}</option>`).join('')}
         </select>
       </div>
+
+      <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;cursor:pointer;max-width:420px;margin-bottom:14px;">
+        <input type="checkbox" id="importResIsOwner" ${AppState.importIsOwner ? 'checked' : ''} onchange="AppState.importIsOwner = this.checked; renderAll();" />
+        <span style="font-size:13.5px;font-weight:700;color:#0f172a;">🏠 Proprietário</span>
+      </label>
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:12px;">
         <div>
@@ -3625,6 +3634,7 @@ async function executeResidentsBatchImport() {
       }
     }
 
+    const isOwner = Boolean(r.isOwner ?? AppState.importIsOwner);
     AppState.db.residents.unshift({
       id: newId,
       condoId: condo.id,
@@ -3634,6 +3644,7 @@ async function executeResidentsBatchImport() {
       email: r.email || '',
       unit: r.unit || 'A definir',
       password: r.password,
+      isOwner,
       status: 'Ativo'
     });
     importedCount++;
@@ -3644,12 +3655,13 @@ async function executeResidentsBatchImport() {
   AppState.importProgressText = '';
   AppState.importPreviewRows = [];
   AppState.importPasteText = '';
+  AppState.importIsOwner = false;
   AppState.condominosTab = 'Lista';
 
   showToast(
     failedCount > 0
       ? `${importedCount} importado(s) e ${failedCount} falharam.`
-      : `${importedCount} condômino(s) importado(s) com sucesso!`
+      : `${importedCount} morador(es) importado(s) com sucesso!`
   );
   renderAll();
 }
@@ -6178,11 +6190,11 @@ function openCondoDetailModal(condoId) {
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;font-size:13px;">
         <div style="background:#f8fafc;padding:10px;border-radius:8px;">Unidades: <strong>${c.units}</strong></div>
         <div style="background:#f8fafc;padding:10px;border-radius:8px;">Síndico: <strong>${c.syndic}</strong></div>
-        <div style="background:#f8fafc;padding:10px;border-radius:8px;">Condôminos: <strong>${condoResCount}</strong></div>
+        <div style="background:#f8fafc;padding:10px;border-radius:8px;">Moradores: <strong>${condoResCount}</strong></div>
         <div style="background:#f8fafc;padding:10px;border-radius:8px;">Status: <strong>${c.status}</strong></div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
-        <button class="btn-solid-sm" onclick="closeModal(); openNewResidentModal('${c.id}');">👥 + Condômino</button>
+        <button class="btn-solid-sm" onclick="closeModal(); openNewResidentModal('${c.id}');">👥 + Morador</button>
         <button class="btn-outline-sm" onclick="closeModal(); openNewInspectionModal('${c.name}');">📋 Agendar Vistoria</button>
       </div>
       <button class="btn-solid-sm" style="background:#dc2626;width:100%;" onclick="deleteCondo('${c.id}')">Excluir Condomínio</button>
@@ -6266,13 +6278,13 @@ function saveNewCondo() {
 function openNewResidentModal(defaultCondoId = '') {
   const condos = AppState.db.condos || [];
   if (condos.length === 0) {
-    showToast('Cadastre um condomínio primeiro antes de adicionar condôminos.');
+    showToast('Cadastre um condomínio primeiro antes de adicionar moradores.');
     openNewCondoModal();
     return;
   }
 
   AppState.activeModal = {
-    title: 'Cadastrar Condômino',
+    title: 'Cadastrar Morador',
     html: `
       <div class="form-group">
         <label class="form-label">Condomínio</label>
@@ -6296,10 +6308,14 @@ function openNewResidentModal(defaultCondoId = '') {
         <label class="form-label">E-mail (opcional)</label>
         <input type="email" id="newResEmail" class="form-control" placeholder="morador@email.com" />
       </div>
+      <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;cursor:pointer;margin-bottom:14px;">
+        <input type="checkbox" id="newResIsOwner" />
+        <span style="font-size:13.5px;font-weight:700;color:#0f172a;">🏠 Proprietário</span>
+      </label>
       <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:12px;color:#1e40af;">
         <strong>🔑 Senha Inicial Automática:</strong> Será definida automaticamente como os <strong>6 primeiros dígitos do CPF</strong>.
       </div>
-      <button class="btn-primary-blue" onclick="saveNewResident()">Cadastrar Condômino</button>
+      <button class="btn-primary-blue" onclick="saveNewResident()">Cadastrar Morador</button>
     `
   };
   renderAll();
@@ -6312,6 +6328,7 @@ async function saveNewResident() {
   const cpf = document.getElementById('newResCpf')?.value.trim() || '';
   const unit = document.getElementById('newResUnit')?.value.trim() || '';
   const email = document.getElementById('newResEmail')?.value.trim() || '';
+  const isOwner = Boolean(document.getElementById('newResIsOwner')?.checked);
   const cleanCpf = cpf.replace(/\D/g, '');
 
   if (!condo || !fullName || cleanCpf.length !== 11 || !unit) {
@@ -6321,7 +6338,7 @@ async function saveNewResident() {
 
   const password = cleanCpf.slice(0, 6);
   if ((AppState.db.residents || []).some(r => r.cpf.replace(/\D/g, '') === cleanCpf)) {
-    showToast('Já existe um condômino cadastrado com este CPF.');
+    showToast('Já existe um morador cadastrado com este CPF.');
     return;
   }
 
@@ -6338,7 +6355,7 @@ async function saveNewResident() {
       password
     });
     if (!cloudRes.ok) {
-      showToast('Erro ao salvar condômino na nuvem: ' + cloudRes.error);
+      showToast('Erro ao salvar morador na nuvem: ' + cloudRes.error);
       return;
     }
   }
@@ -6352,11 +6369,12 @@ async function saveNewResident() {
     email,
     unit,
     password,
+    isOwner,
     status: 'Ativo'
   });
   window.CondoData.saveDB(AppState.db);
   closeModal();
-  showToast(`Condômino "${fullName}" cadastrado!`);
+  showToast(`Morador "${fullName}" cadastrado!`);
 }
 
 function openResidentDetailModal(resId) {
@@ -6369,6 +6387,7 @@ function openResidentDetailModal(resId) {
         <div style="background:#f8fafc;padding:10px;border-radius:8px;">🏢 Condomínio: <strong>${r.condoName}</strong></div>
         <div style="background:#f8fafc;padding:10px;border-radius:8px;">🔑 Unidade: <strong>${r.unit}</strong></div>
         <div style="background:#f8fafc;padding:10px;border-radius:8px;">🪪 CPF (Login): <strong>${r.cpf}</strong></div>
+        <div style="background:#f8fafc;padding:10px;border-radius:8px;">🏠 Perfil: <strong>${r.isOwner ? 'Proprietário' : 'Morador / Inquilino'}</strong></div>
         ${r.email ? `<div style="background:#f8fafc;padding:10px;border-radius:8px;">✉️ E-mail: <strong>${r.email}</strong></div>` : ''}
       </div>
       <button class="btn-solid-sm" style="background:#dc2626;width:100%;" onclick="deleteResident('${r.id}')">Excluir Morador</button>
@@ -6384,7 +6403,7 @@ function deleteResident(resId) {
     window.CondoCloud.deleteResidentCloud(resId);
   }
   closeModal();
-  showToast('Condômino removido.');
+  showToast('Morador removido.');
 }
 
 function syncAdminRow(table, row) {
