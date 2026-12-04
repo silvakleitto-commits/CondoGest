@@ -840,11 +840,11 @@ function renderAdminSidebarLinks() {
   const isInsp = isInspectorUser();
   const allItems = [
     ['adm-dashboard', Icons.home, 'Dashboard Geral', 'dashboard'],
+    ['adm-vistoria', Icons.clipboard, 'Executar Vistoria', 'vistoria'],
     ['adm-condominios', Icons.building, 'Condomínios', 'condominios'],
     ['adm-condominos', Icons.users, 'Condôminos', 'condominos'],
     ['adm-equipe', Icons.users, 'Equipe / Vistoriadores', 'equipe'],
     ['adm-agenda', Icons.calendar, 'Agenda de Vistorias', 'agenda'],
-    ['adm-vistoria', Icons.clipboard, 'Executar Vistoria', 'vistoria'],
     ['adm-pendencias', Icons.wrench, 'Pendências', 'pendencias'],
     ['adm-chamados', Icons.megaphone, 'Chamados de Moradores', 'chamados'],
     ['adm-relatorio', Icons.doc, 'Relatórios em PDF', 'relatorio']
@@ -1948,6 +1948,14 @@ function renderAdmDashboard() {
   const totalCondos = AppState.db.condos.length;
   const totalResidents = (AppState.db.residents || []).length;
   const totalUnits = AppState.db.condos.reduce((acc, c) => acc + Number(c.units || 0), 0);
+  const occupiedSet = new Set(
+    (AppState.db.residents || [])
+      .map(r => `${String(r.condoName || '').trim().toLowerCase()}|${String(r.unit || '').trim().toLowerCase()}`)
+      .filter(k => !k.endsWith('|') && !k.endsWith('|a definir'))
+  );
+  const rawOccupied = occupiedSet.size > 0 ? occupiedSet.size : totalResidents;
+  const occupiedUnits = totalUnits > 0 ? Math.min(totalUnits, rawOccupied) : rawOccupied;
+  const vacantUnits = Math.max(0, totalUnits - occupiedUnits);
 
   const visibleInspections = filterByInspectorCondos(AppState.db.inspections);
   const visibleTickets = filterByInspectorCondos(AppState.db.tickets);
@@ -1985,9 +1993,12 @@ function renderAdmDashboard() {
         </div>
 
         <div class="kpi-card" onclick="navigateAdmin('adm-condominios')">
-          <div class="kpi-top">🔑 Unidades</div>
-          <div class="kpi-number">${totalUnits}</div>
-          <div class="kpi-sub">Total administrado</div>
+          <div class="kpi-top">🔑 Unidades (${totalUnits})</div>
+          <div class="kpi-number">${occupiedUnits}</div>
+          <div class="kpi-sub">
+            <span style="color:#059669;">✓ ${occupiedUnits} ocupadas</span> ·
+            <span style="color:#d97706;">🏷️ ${vacantUnits} vazias p/ locação</span>
+          </div>
         </div>
       ` : ''}
 
@@ -2921,6 +2932,22 @@ function openCompletedInspectionModal(insId, isMaximized = false) {
   renderAll();
 }
 
+function deleteScheduledInspection(insId) {
+  const ins = (AppState.db.inspections || []).find(i => i.id === insId);
+  if (!ins) return;
+  if (!confirm(`Deseja excluir a vistoria agendada em "${ins.condoName}" (${ins.date})?`)) {
+    return;
+  }
+  AppState.db.inspections = (AppState.db.inspections || []).filter(i => i.id !== insId);
+  if (AppState.activeInspectionId === insId) {
+    AppState.activeInspectionId = null;
+  }
+  window.CondoData.saveDB(AppState.db);
+  syncDeleteAdminRow('inspections', insId);
+  showToast('Vistoria excluída da agenda.');
+  renderAll();
+}
+
 function renderAdmAgenda() {
   const inspections = filterByInspectorCondos(AppState.db.inspections);
 
@@ -2950,7 +2977,18 @@ function renderAdmAgenda() {
                   <p style="font-size:12.5px;color:#64748b;">${ins.type} · Data: ${ins.date}</p>
                   <p style="font-size:12px;color:#475569;margin-top:2px;">Responsável: ${ins.inspector} · ${completed ? 'Clique para visualizar resumo e fotos' : 'Clique para executar'}</p>
                 </div>
-                <span class="status-badge ${ins.status === 'Concluída' ? 'paid' : completed ? 'info' : 'open'}">${ins.status}</span>
+                <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                  <span class="status-badge ${ins.status === 'Concluída' ? 'paid' : completed ? 'info' : 'open'}">${ins.status}</span>
+                  <button
+                    type="button"
+                    class="btn-outline-sm"
+                    style="color:#dc2626;border-color:#fecaca;padding:6px 10px;"
+                    onclick="event.stopPropagation(); deleteScheduledInspection('${ins.id}')"
+                    title="Excluir vistoria"
+                  >
+                    🗑️
+                  </button>
+                </div>
               </div>
             </div>
           `;
@@ -2997,6 +3035,20 @@ function renderAdmVistoria() {
   ];
 
   return `
+    <div class="section-header-row" style="margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;">
+        <label style="font-size:13px;font-weight:700;color:#475569;">Condomínio / Vistoria:</label>
+        <select id="admVistoriaSelect" class="form-control" style="max-width:380px;" onchange="AppState.activeInspectionId=this.value; renderAll();">
+          ${pendingInspections.map(v => `
+            <option value="${escapeAttr(v.id)}" ${v.id === ins.id ? 'selected' : ''}>
+              ${v.condoName} · ${v.type} (${v.date} ${v.time || ''})
+            </option>
+          `).join('')}
+        </select>
+      </div>
+      <button class="btn-outline-sm" onclick="openNewInspectionModal()">+ Agendar Outra</button>
+    </div>
+
     <div class="app-card" style="margin-bottom:20px;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
         <div style="display:flex;gap:14px;align-items:center;">
