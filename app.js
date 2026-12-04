@@ -5784,14 +5784,7 @@ async function copyPendingPhoto(pendId, idx) {
   showToast(ok ? 'Imagem copiada! Cole (Ctrl+V) no WhatsApp.' : 'Não foi possível copiar automaticamente. Use o botão Baixar.');
 }
 
-async function dataUrlToFile(dataUrl, filename) {
-  const res = await fetch(dataUrl);
-  const blob = await res.blob();
-  const ext = blob.type === 'image/png' ? 'png' : 'jpg';
-  return new File([blob], `${filename}.${ext}`, { type: blob.type || 'image/jpeg' });
-}
-
-async function dispatchPendingWhatsApp(pendId) {
+function dispatchPendingWhatsApp(pendId) {
   const p = (AppState.db.pendings || []).find(x => x.id === pendId);
   if (!p) return;
   const contactId = document.getElementById('pendEmergencyContactSelect')?.value || '';
@@ -5827,24 +5820,6 @@ async function dispatchPendingWhatsApp(pendId) {
 
   const url = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
   const photosWithData = photos.filter(ph => ph && ph.imageData);
-  const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-
-  if (isMobile && photosWithData.length > 0 && typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
-    try {
-      const files = await Promise.all(photosWithData.slice(0, 5).map((ph, idx) => dataUrlToFile(ph.imageData, `pendencia_${idx + 1}`)));
-      if (navigator.canShare({ files })) {
-        await navigator.share({
-          title: `Pendência: ${p.title || 'ProCondominios'}`,
-          text: msg,
-          files
-        });
-        showToast(`Pendência e ${files.length} foto(s) compartilhadas!`);
-        return url;
-      }
-    } catch (err) {
-      if (err && err.name === 'AbortError') return url;
-    }
-  }
 
   if (typeof window !== 'undefined' && typeof window.open === 'function') {
     window.open(url, '_blank', 'noopener');
