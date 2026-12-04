@@ -2319,57 +2319,165 @@ textarea.form-control {
   box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.25);
 }
 
+#printDocumentRoot {
+  display: none;
+}
+
 @media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
   body {
     background: #ffffff !important;
     color: #0f172a !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
   }
 
-  .web-sidebar,
-  .web-topbar,
-  .mobile-bottom-nav,
-  .pulse-alert-card,
-  .modal-close-btn,
-  .modal-header button,
-  .btn-solid-sm,
-  .btn-outline-sm,
-  .btn-primary-blue,
+  #appRoot,
   .toast-notification {
     display: none !important;
   }
 
-  .web-app-layout {
+  #printDocumentRoot {
     display: block !important;
-  }
-
-  .web-main-area,
-  .web-content-container {
-    margin: 0 !important;
-    padding: 0 !important;
     width: 100% !important;
-    max-width: 100% !important;
   }
 
-  .modal-overlay {
-    position: static !important;
-    background: transparent !important;
-    padding: 0 !important;
-    display: block !important;
+  .print-doc-header {
+    border-bottom: 2px solid #1e3a8a;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
   }
 
-  .modal-card,
-  .modal-card.maximized {
-    box-shadow: none !important;
-    border: none !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    max-height: none !important;
-    margin: 0 !important;
-    padding: 0 !important;
+  .print-doc-brand {
+    font-size: 11px;
+    font-weight: 800;
+    color: #1d4ed8;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
   }
 
-  .modal-body {
-    overflow: visible !important;
-    max-height: none !important;
+  .print-doc-title {
+    font-size: 18px;
+    font-weight: 800;
+    color: #0f172a;
+    margin-top: 2px;
+  }
+
+  .print-doc-meta {
+    font-size: 11px;
+    color: #475569;
+    text-align: right;
+  }
+
+  .print-doc-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-bottom: 14px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-doc-kpi {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 8px 10px;
+    background: #f8fafc !important;
+  }
+
+  .print-doc-kpi-label {
+    font-size: 10px;
+    font-weight: 700;
+    color: #475569;
+    text-transform: uppercase;
+  }
+
+  .print-doc-kpi-val {
+    font-size: 16px;
+    font-weight: 800;
+    color: #0f172a;
+    margin-top: 2px;
+  }
+
+  .print-doc-section {
+    margin-bottom: 16px;
+  }
+
+  .print-doc-section h3 {
+    font-size: 13px;
+    font-weight: 800;
+    color: #1e3a8a;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 4px;
+    margin-bottom: 8px;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .print-doc-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+    margin-bottom: 10px;
+  }
+
+  .print-doc-table thead {
+    display: table-header-group;
+  }
+
+  .print-doc-table th,
+  .print-doc-table td {
+    border: 1px solid #cbd5e1;
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .print-doc-table th {
+    background: #f1f5f9 !important;
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  .print-doc-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-doc-photos {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 6px;
+  }
+
+  .print-doc-photo-card {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    overflow: hidden;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-doc-photo-card img {
+    width: 100%;
+    height: 110px;
+    object-fit: cover;
+    display: block;
+  }
+
+  .print-doc-photo-cap {
+    padding: 4px 6px;
+    font-size: 10px;
+    color: #334155;
+    background: #f8fafc !important;
   }
 }

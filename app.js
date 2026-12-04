@@ -6773,11 +6773,161 @@ function saveAdminNewTicket() {
   showToast(statusType === 'Conforme' ? `Registro ${id} salvo como Conforme!` : `Chamado ${id} e pendência registrados!`);
 }
 
+function buildStructuredInspectionPrintHtml(ins) {
+  if (!ins) return '<p>Nenhuma vistoria selecionada.</p>';
+  const checklist = Array.isArray(ins.checklist) ? ins.checklist : [];
+  const total = checklist.length;
+  const checked = checklist.filter(c => c.checked).length;
+  const rate = total > 0 ? Math.round((checked / total) * 100) : 100;
+  const photos = Array.isArray(ins.photos) ? ins.photos : [];
+
+  return `
+    <div class="print-doc-header">
+      <div>
+        <div class="print-doc-brand">ProCondominios · Laudo de Vistoria Predial</div>
+        <div class="print-doc-title">${ins.condoName || 'Condomínio'} — ${ins.type || 'Vistoria'}</div>
+      </div>
+      <div class="print-doc-meta">
+        <div>Data: <strong>${ins.date || '-'}${ins.time ? ` às ${ins.time}` : ''}</strong></div>
+        <div>Vistoriador: <strong>${ins.inspector || '-'}</strong></div>
+        <div>Emitido em: ${todayFormatted()}</div>
+      </div>
+    </div>
+
+    <div class="print-doc-kpis">
+      <div class="print-doc-kpi">
+        <div class="print-doc-kpi-label">Status</div>
+        <div class="print-doc-kpi-val" style="font-size:13px;">${ins.status || '-'}</div>
+      </div>
+      <div class="print-doc-kpi">
+        <div class="print-doc-kpi-label">Itens Verificados</div>
+        <div class="print-doc-kpi-val">${checked} / ${total}</div>
+      </div>
+      <div class="print-doc-kpi">
+        <div class="print-doc-kpi-label">Conformidade</div>
+        <div class="print-doc-kpi-val">${rate}%</div>
+      </div>
+      <div class="print-doc-kpi">
+        <div class="print-doc-kpi-label">Fotos Gerais</div>
+        <div class="print-doc-kpi-val">${photos.length}</div>
+      </div>
+    </div>
+
+    <div class="print-doc-section">
+      <h3>Checklist da Vistoria</h3>
+      ${checklist.length === 0 ? '<p>Nenhum item de checklist registrado.</p>' : `
+        <table class="print-doc-table">
+          <thead>
+            <tr>
+              <th style="width:32px;">#</th>
+              <th>Item Inspecionado</th>
+              <th style="width:120px;">Situação</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${checklist.map((item, idx) => `
+              <tr>
+                <td>${idx + 1}</td>
+                <td>
+                  <strong>${item.label || '-'}</strong>
+                  ${Array.isArray(item.photos) && item.photos.length > 0 ? `
+                    <div class="print-doc-photos">
+                      ${item.photos.map(ph => ph.imageData ? `
+                        <div class="print-doc-photo-card">
+                          <img src="${ph.imageData}" alt="${escapeAttr(ph.caption || 'Foto')}" />
+                          <div class="print-doc-photo-cap">${ph.caption || 'Registro'}</div>
+                        </div>
+                      ` : '').join('')}
+                    </div>
+                  ` : ''}
+                </td>
+                <td><strong>${item.checked ? '✓ Conforme' : '⚠️ Pendente'}</strong></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `}
+    </div>
+
+    ${ins.observations ? `
+      <div class="print-doc-section">
+        <h3>Observações Técnicas</h3>
+        <p style="white-space:pre-wrap;">${ins.observations}</p>
+      </div>
+    ` : ''}
+
+    ${photos.length > 0 ? `
+      <div class="print-doc-section">
+        <h3>Registro Fotográfico Geral (${photos.length})</h3>
+        <div class="print-doc-photos">
+          ${photos.map(ph => ph.imageData ? `
+            <div class="print-doc-photo-card">
+              <img src="${ph.imageData}" alt="${escapeAttr(ph.caption || 'Foto')}" />
+              <div class="print-doc-photo-cap">${ph.caption || 'Foto da vistoria'}</div>
+            </div>
+          ` : '').join('')}
+        </div>
+      </div>
+    ` : ''}
+  `;
+}
+
+function buildPrintDocumentHtml() {
+  if (AppState.activeModal && AppState.activeModal.html) {
+    return `
+      <div class="print-doc-header">
+        <div>
+          <div class="print-doc-brand">ProCondominios · Documento Oficial</div>
+          <div class="print-doc-title">${AppState.activeModal.title || 'Relatório'}</div>
+        </div>
+        <div class="print-doc-meta">
+          <div>Emitido em: <strong>${todayFormatted()}</strong></div>
+        </div>
+      </div>
+      <div class="print-doc-body">
+        ${AppState.activeModal.html}
+      </div>
+    `;
+  }
+
+  const isInspectionReport =
+    (AppState.viewMode === 'admin' && AppState.adminScreen === 'adm-relatorio') ||
+    (AppState.viewMode === 'resident' && AppState.residentScreen === 'res-vistorias');
+
+  if (isInspectionReport) {
+    const ins = (AppState.db.inspections || []).find(i => i.id === AppState.activeInspectionId) || (AppState.db.inspections || [])[0];
+    return buildStructuredInspectionPrintHtml(ins);
+  }
+
+  const mainEl = typeof document !== 'undefined' ? document.querySelector('.web-content-container') : null;
+  const heading = AppState.viewMode === 'resident' ? getResidentPageHeading() : getAdminPageHeading();
+  return `
+    <div class="print-doc-header">
+      <div>
+        <div class="print-doc-brand">ProCondominios · Documento Oficial</div>
+        <div class="print-doc-title">${heading}</div>
+      </div>
+      <div class="print-doc-meta">
+        <div>Emitido em: <strong>${todayFormatted()}</strong></div>
+      </div>
+    </div>
+    <div class="print-doc-body">
+      ${mainEl ? mainEl.innerHTML : ''}
+    </div>
+  `;
+}
+
 function exportInspectionReportPDF() {
-  showToast('Abrindo impressão / salvar como PDF...');
+  const printRoot = typeof document !== 'undefined' ? document.getElementById('printDocumentRoot') : null;
+  if (printRoot) {
+    printRoot.innerHTML = buildPrintDocumentHtml();
+  }
+  showToast('Preparando documento organizado para impressão / PDF...');
   setTimeout(() => {
-    window.print();
-  }, 400);
+    if (typeof window !== 'undefined' && typeof window.print === 'function') {
+      window.print();
+    }
+  }, 250);
 }
 
 async function refreshAdminWorkspaceCloud(skipRenderIfModal = false) {
