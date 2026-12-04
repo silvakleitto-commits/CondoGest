@@ -2886,7 +2886,7 @@ function renderAdmVistoria() {
       </div>
 
       ${AppState.vistoriaTab === 'Checklist' ? `
-        <button class="btn-outline-sm" onclick="openAddChecklistItemModal('${ins.id}')">+ Adicionar Item ao Checklist</button>
+        <button class="btn-outline-sm" onclick="openAddChecklistItemModal('${ins.id}')">✏️ Editar / Adicionar Checklist</button>
       ` : AppState.vistoriaTab === 'Fotos' ? `
         <button class="btn-outline-sm" onclick="openAddVistoriaPhotoModal('${ins.id}')">📷 + Adicionar Foto</button>
       ` : ''}
@@ -3517,18 +3517,54 @@ function saveNewNotice() {
 }
 
 function openAddChecklistItemModal(insId) {
+  const ins = AppState.db.inspections.find(i => i.id === insId);
+  if (!ins) return;
+  const items = ins.checklist || [];
+  const canApplyAll = !isInspectorUser();
+
   AppState.activeModal = {
-    title: 'Novo Item no Checklist',
+    title: 'Editar / Adicionar Checklist',
     html: `
-      <div class="form-group">
-        <label class="form-label">Nome da Área / Item</label>
-        <input type="text" id="newChkName" class="form-control" placeholder="Ex: Casa de bombas / Portaria / Extintores" />
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:16px;">
+        <div style="font-size:13px;font-weight:800;color:#0f172a;margin-bottom:8px;">+ Adicionar Novo Item</div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <input type="text" id="newChkName" class="form-control" placeholder="Nome da área / item (Ex: Casa de bombas, Extintores)" />
+        </div>
+        <div class="form-group" style="margin-bottom:10px;">
+          <input type="text" id="newChkNote" class="form-control" placeholder="Observação (opcional)" />
+        </div>
+        ${canApplyAll ? `
+          <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:#1e40af;margin-bottom:10px;cursor:pointer;">
+            <input type="checkbox" id="newChkAllCondos" />
+            Adicionar este item a todos os condomínios do gestor (vistorias atuais e futuras)
+          </label>
+        ` : ''}
+        <button type="button" class="btn-solid-sm" onclick="saveNewChecklistItem('${insId}')">+ Adicionar Item</button>
       </div>
-      <div class="form-group">
-        <label class="form-label">Observação (opcional)</label>
-        <input type="text" id="newChkNote" class="form-control" placeholder="Ex: Verificar pressão e validade" />
+
+      <div style="font-size:13px;font-weight:800;color:#0f172a;margin-bottom:8px;">Itens do Checklist Atual (${items.length})</div>
+      ${items.length === 0 ? `
+        <p style="font-size:12.5px;color:#64748b;margin-bottom:14px;">Nenhum item neste checklist.</p>
+      ` : `
+        <div style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:14px;padding-right:4px;">
+          ${items.map((item, idx) => `
+            <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#ffffff;display:flex;gap:8px;align-items:flex-start;">
+              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+                <input type="text" class="form-control chk-edit-name" data-chk-id="${escapeAttr(item.id)}" value="${escapeAttr(item.name)}" placeholder="Nome do item #${idx + 1}" />
+                <input type="text" class="form-control chk-edit-note" data-chk-id="${escapeAttr(item.id)}" value="${escapeAttr(item.note || '')}" placeholder="Observação (opcional)" style="font-size:12px;" />
+              </div>
+              <button type="button" class="btn-outline-sm" style="color:#dc2626;border-color:#fecaca;padding:8px 10px;flex-shrink:0;" onclick="deleteChecklistItemInModal('${insId}', '${escapeAttr(item.id)}')" title="Excluir item">
+                🗑️
+              </button>
+            </div>
+          `).join('')}
+        </div>
+      `}
+
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn-outline-sm" onclick="closeModal()">Fechar</button>
+        ${items.length > 0 ? `<button type="button" class="btn-primary-blue" onclick="saveChecklistEdits('${insId}')">Salvar Alterações</button>` : ''}
       </div>
-      <button class="btn-primary-blue" onclick="saveNewChecklistItem('${insId}')">Adicionar ao Checklist</button>
     `
   };
   renderAll();
@@ -3536,24 +3572,84 @@ function openAddChecklistItemModal(insId) {
 
 function saveNewChecklistItem(insId) {
   const ins = AppState.db.inspections.find(i => i.id === insId);
-  const name = document.getElementById('newChkName').value.trim();
-  const note = document.getElementById('newChkNote').value.trim();
+  const name = document.getElementById('newChkName')?.value.trim() || '';
+  const note = document.getElementById('newChkNote')?.value.trim() || '';
+  const applyAll = Boolean(document.getElementById('newChkAllCondos')?.checked);
   if (!ins || !name) {
     showToast('Informe o nome do item do checklist.');
     return;
   }
 
-  ins.checklist.push({
-    id: 'chk-' + Date.now(),
+  const makeItem = (suffix = '') => ({
+    id: 'chk-' + Date.now() + suffix,
     name,
     category: 'Geral',
     checked: false,
     rating: 'Bom',
     note
   });
+
+  if (applyAll && !isInspectorUser()) {
+    if (!Array.isArray(AppState.db.globalChecklistItems)) AppState.db.globalChecklistItems = [];
+    if (!AppState.db.globalChecklistItems.some(g => String(g.name || '').trim().toLowerCase() === name.toLowerCase())) {
+      AppState.db.globalChecklistItems.push({ name, note });
+    }
+    let updatedCount = 0;
+    (AppState.db.inspections || []).forEach((targetIns, idx) => {
+      if (!Array.isArray(targetIns.checklist)) targetIns.checklist = [];
+      const exists = targetIns.checklist.some(c => String(c.name || '').trim().toLowerCase() === name.toLowerCase());
+      if (!exists) {
+        targetIns.checklist.push(makeItem('-' + idx));
+        syncInspectionCloud(targetIns);
+        updatedCount++;
+      }
+    });
+    window.CondoData.saveDB(AppState.db);
+    showToast(`Item adicionado a todos os condomínios (${updatedCount} vistoria(s) atualizada(s))!`);
+  } else {
+    ins.checklist.push(makeItem());
+    window.CondoData.saveDB(AppState.db);
+    syncInspectionCloud(ins);
+    showToast('Item adicionado ao checklist!');
+  }
+
+  openAddChecklistItemModal(insId);
+}
+
+function deleteChecklistItemInModal(insId, chkId) {
+  const ins = AppState.db.inspections.find(i => i.id === insId);
+  if (!ins) return;
+  ins.checklist = (ins.checklist || []).filter(c => c.id !== chkId);
   window.CondoData.saveDB(AppState.db);
+  syncInspectionCloud(ins);
+  showToast('Item removido do checklist.');
+  openAddChecklistItemModal(insId);
+}
+
+function saveChecklistEdits(insId) {
+  const ins = AppState.db.inspections.find(i => i.id === insId);
+  if (!ins) return;
+  const nameInputs = Array.from(document.querySelectorAll('.chk-edit-name'));
+  const noteInputs = Array.from(document.querySelectorAll('.chk-edit-note'));
+  const noteMap = {};
+  noteInputs.forEach(inp => {
+    noteMap[inp.getAttribute('data-chk-id')] = inp.value.trim();
+  });
+
+  nameInputs.forEach(inp => {
+    const id = inp.getAttribute('data-chk-id');
+    const val = inp.value.trim();
+    const item = (ins.checklist || []).find(c => c.id === id);
+    if (item && val) {
+      item.name = val;
+      item.note = noteMap[id] || '';
+    }
+  });
+
+  window.CondoData.saveDB(AppState.db);
+  syncInspectionCloud(ins);
   closeModal();
-  showToast('Item adicionado ao checklist!');
+  showToast('Checklist atualizado com sucesso!');
 }
 
 function handleVistoriaPhotoFile(event) {
@@ -4303,7 +4399,15 @@ function saveNewInspection() {
       { id: 'c2-' + Date.now(), name: 'Elevadores', category: 'Áreas comuns', checked: false, rating: 'Bom', note: '' },
       { id: 'c3-' + Date.now(), name: 'Escada de emergência', category: 'Áreas comuns', checked: false, rating: 'Bom', note: '' },
       { id: 'c4-' + Date.now(), name: 'Garagens', category: 'Áreas comuns', checked: false, rating: 'Bom', note: '' },
-      { id: 'c5-' + Date.now(), name: 'Salão de festas / Lazer', category: 'Áreas comuns', checked: false, rating: 'Bom', note: '' }
+      { id: 'c5-' + Date.now(), name: 'Salão de festas / Lazer', category: 'Áreas comuns', checked: false, rating: 'Bom', note: '' },
+      ...(AppState.db.globalChecklistItems || []).map((g, idx) => ({
+        id: 'cg-' + Date.now() + '-' + idx,
+        name: g.name,
+        category: 'Geral',
+        checked: false,
+        rating: 'Bom',
+        note: g.note || ''
+      }))
     ]
   };
 
