@@ -28,9 +28,14 @@ const AppState = {
   condosTab: 'Ativos',
   condosSearch: '',
   selectedCondoId: null,
-  condominosTab: 'Lista', // 'Lista' | 'Importar'
+  condominosTab: 'Lista', // 'Lista' | 'Importar' | 'Exportar'
   condominosSearch: '',
   condominosCondoFilter: 'Todos',
+  exportCondoIds: null,
+  admSpacesCondoFilter: 'Todos',
+  admSelectedSpaceId: null,
+  admCalendarYear: new Date().getFullYear(),
+  admCalendarMonth: new Date().getMonth(),
   importCondoId: '',
   importPasteText: '',
   importPreviewRows: [],
@@ -849,6 +854,7 @@ function renderAdminSidebarLinks() {
     ['adm-vistoria', Icons.clipboard, 'Executar Vistoria', 'vistoria'],
     ['adm-condominios', Icons.building, 'Condomínios', 'condominios'],
     ['adm-condominos', Icons.users, 'Condôminos', 'condominos'],
+    ['adm-areas-comuns', Icons.calendar, 'Área Comum', 'espacos'],
     ['adm-equipe', Icons.users, 'Equipe / Vistoriadores', 'equipe'],
     ['adm-agenda', Icons.calendar, 'Agenda de Vistorias', 'agenda'],
     ['adm-pendencias', Icons.wrench, 'Pendências', 'pendencias'],
@@ -919,6 +925,7 @@ function getAdminPageHeading() {
     'adm-dashboard': isInspectorUser() ? 'Painel do Vistoriador' : 'Painel Executivo da Gestão',
     'adm-condominios': 'Condomínios Administrados',
     'adm-condominos': 'Condôminos e Moradores',
+    'adm-areas-comuns': 'Áreas Comuns e Reservas',
     'adm-equipe': 'Equipe e Permissões de Vistoriadores',
     'adm-agenda': 'Agenda de Vistorias',
     'adm-vistoria': 'Execução de Vistoria e Checklist',
@@ -1945,6 +1952,7 @@ function renderAdminViewport() {
     case 'adm-dashboard': return renderAdmDashboard();
     case 'adm-condominios': return hasAdminPermission('condominios') ? renderAdmCondominios() : renderAdmDashboard();
     case 'adm-condominos': return hasAdminPermission('condominos') ? renderAdmCondominos() : renderAdmDashboard();
+    case 'adm-areas-comuns': return hasAdminPermission('espacos') ? renderAdmAreasComuns() : renderAdmDashboard();
     case 'adm-equipe': return hasAdminPermission('equipe') ? renderAdmEquipe() : renderAdmDashboard();
     case 'adm-agenda': return hasAdminPermission('agenda') ? renderAdmAgenda() : renderAdmDashboard();
     case 'adm-vistoria': return hasAdminPermission('vistoria') ? renderAdmVistoria() : renderAdmDashboard();
@@ -2142,6 +2150,12 @@ function renderCondoDashboard(c) {
   const urgentPendingsCount = openPendingsList.filter(p => p.priority === 'Urgente').length;
   const resolvedPendingsCount = condoPendings.filter(p => p.status === 'Resolvida').length;
 
+  const condoSpaces = (AppState.db.spaces || []).filter(sp => {
+    const spCondo = String(sp.condoName || '').trim().toLowerCase();
+    return !spCondo || spCondo === 'todos' || spCondo === condoNameLower;
+  });
+  const condoReservationsCount = condoSpaces.reduce((acc, sp) => acc + (sp.reservations || []).length, 0);
+
   const conformity = Number(c.conformity !== undefined ? c.conformity : 100);
 
   return `
@@ -2151,8 +2165,10 @@ function renderCondoDashboard(c) {
       </button>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn-solid-sm" onclick="openNewResidentModal('${c.id}')">👥 + Condômino</button>
+        <button class="btn-outline-sm" onclick="openNewSpaceModal('${escapeAttr(c.name)}')">📅 + Área Comum</button>
         <button class="btn-outline-sm" onclick="openNewInspectionModal('${escapeAttr(c.name)}')">📋 Agendar Vistoria</button>
         <button class="btn-outline-sm" onclick="openNewPendingModal('${escapeAttr(c.name)}')">⚠️ + Pendência</button>
+        <button class="btn-outline-sm" onclick="exportCondoFullReport('${c.id}')">📄 Exportar Relatório Completo</button>
         <button class="btn-outline-sm" onclick="openCondoDetailModal('${c.id}')">⚙️ Gerenciar / Excluir</button>
       </div>
     </div>
@@ -2188,6 +2204,12 @@ function renderCondoDashboard(c) {
         <div class="kpi-top">👥 Condôminos</div>
         <div class="kpi-number">${condoResidents.length}</div>
         <div class="kpi-sub pos">Gerenciar moradores →</div>
+      </div>
+
+      <div class="kpi-card" onclick="navigateAdmin('adm-areas-comuns'); AppState.admSpacesCondoFilter='${escapeAttr(c.name)}'; renderAll();">
+        <div class="kpi-top">📅 Área Comum</div>
+        <div class="kpi-number">${condoSpaces.length}</div>
+        <div class="kpi-sub pos">${condoReservationsCount} reserva(s) · Criar / Gerenciar →</div>
       </div>
 
       <div class="kpi-card" onclick="navigateAdmin('adm-agenda')">
@@ -2348,10 +2370,597 @@ function renderAdmCondominios() {
   `;
 }
 
+function exportCondoFullReport(condoId) {
+  const c = (AppState.db.condos || []).find(x => x.id === condoId);
+  if (!c) return;
+  const condoNameLower = String(c.name || '').trim().toLowerCase();
+  const residents = (AppState.db.residents || []).filter(r =>
+    r.condoId === c.id || String(r.condoName || '').trim().toLowerCase() === condoNameLower
+  );
+  const inspections = (AppState.db.inspections || []).filter(i =>
+    String(i.condoName || '').trim().toLowerCase() === condoNameLower
+  );
+  const pendings = (AppState.db.pendings || []).filter(p =>
+    String(p.condoName || '').trim().toLowerCase() === condoNameLower
+  );
+  const tickets = (AppState.db.tickets || []).filter(t =>
+    String(t.condoName || '').trim().toLowerCase() === condoNameLower
+  );
+  const spaces = (AppState.db.spaces || []).filter(sp => {
+    const spCondo = String(sp.condoName || '').trim().toLowerCase();
+    return !spCondo || spCondo === 'todos' || spCondo === condoNameLower;
+  });
+
+  AppState.activeModal = {
+    title: `Relatório Completo — ${c.name}`,
+    maximized: true,
+    headerActions: `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-outline-sm" onclick="downloadCondoReportXLSX('${c.id}')">📊 Baixar Excel (.xlsx)</button>
+        <button class="btn-solid-sm" onclick="exportInspectionReportPDF()">🖨️ Imprimir / Salvar PDF</button>
+      </div>
+    `,
+    html: `
+      <div style="font-size:13px;color:#334155;line-height:1.6;">
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;margin-bottom:14px;">
+          <div style="font-size:16px;font-weight:800;color:#0f172a;margin-bottom:4px;">🏢 ${c.name} (${c.status})</div>
+          <div>📍 ${c.address || '-'} · ${c.city || '-'}</div>
+          <div>👤 Síndico: <strong>${c.syndic || '-'}</strong> · 🔑 Unidades: <strong>${c.units || 0}</strong> · 📊 Conformidade: <strong>${c.conformity ?? 100}%</strong></div>
+          <div style="margin-top:6px;font-size:12px;color:#64748b;">Gerado em ${todayFormatted()}</div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px;">
+          <div style="background:#eff6ff;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:11px;color:#1d4ed8;font-weight:700;">MORADORES</div><div style="font-size:20px;font-weight:800;color:#0f172a;">${residents.length}</div></div>
+          <div style="background:#f0fdf4;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:11px;color:#15803d;font-weight:700;">ÁREAS COMUNS</div><div style="font-size:20px;font-weight:800;color:#0f172a;">${spaces.length}</div></div>
+          <div style="background:#fefce8;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:11px;color:#a16207;font-weight:700;">PENDÊNCIAS</div><div style="font-size:20px;font-weight:800;color:#0f172a;">${pendings.length}</div></div>
+          <div style="background:#fdf2f8;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:11px;color:#be185d;font-weight:700;">CHAMADOS</div><div style="font-size:20px;font-weight:800;color:#0f172a;">${tickets.length}</div></div>
+          <div style="background:#f1f5f9;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:11px;color:#334155;font-weight:700;">VISTORIAS</div><div style="font-size:20px;font-weight:800;color:#0f172a;">${inspections.length}</div></div>
+        </div>
+
+        <h4 style="font-size:14px;font-weight:800;margin:12px 0 6px;">👥 Moradores (${residents.length})</h4>
+        ${residents.length === 0 ? '<p style="color:#64748b;">Nenhum morador cadastrado.</p>' : `
+          <ul style="margin:0 0 12px 18px;padding:0;">
+            ${residents.map(r => `<li><strong>${r.fullName}</strong> — Unidade ${r.unit || '-'} · CPF: ${r.cpf || '-'}</li>`).join('')}
+          </ul>
+        `}
+
+        <h4 style="font-size:14px;font-weight:800;margin:12px 0 6px;">⚠️ Pendências (${pendings.length})</h4>
+        ${pendings.length === 0 ? '<p style="color:#64748b;">Nenhuma pendência registrada.</p>' : `
+          <ul style="margin:0 0 12px 18px;padding:0;">
+            ${pendings.map(p => `<li><strong>${p.title}</strong> (${p.priority} · ${p.status}) — ${p.subtitle}</li>`).join('')}
+          </ul>
+        `}
+
+        <h4 style="font-size:14px;font-weight:800;margin:12px 0 6px;">🔧 Chamados (${tickets.length})</h4>
+        ${tickets.length === 0 ? '<p style="color:#64748b;">Nenhum chamado registrado.</p>' : `
+          <ul style="margin:0 0 12px 18px;padding:0;">
+            ${tickets.map(t => `<li><strong>${t.id} · ${t.title}</strong> (${t.status}) — Unidade ${t.unit || '-'} · ${t.date}</li>`).join('')}
+          </ul>
+        `}
+
+        <h4 style="font-size:14px;font-weight:800;margin:12px 0 6px;">📋 Vistorias (${inspections.length})</h4>
+        ${inspections.length === 0 ? '<p style="color:#64748b;">Nenhuma vistoria registrada.</p>' : `
+          <ul style="margin:0 0 12px 18px;padding:0;">
+            ${inspections.map(i => `<li><strong>${i.type || 'Vistoria'}</strong> (${i.status}) — ${i.date} · ${i.inspector || '-'}</li>`).join('')}
+          </ul>
+        `}
+
+        <h4 style="font-size:14px;font-weight:800;margin:12px 0 6px;">📅 Áreas Comuns (${spaces.length})</h4>
+        ${spaces.length === 0 ? '<p style="color:#64748b;">Nenhuma área comum cadastrada.</p>' : `
+          <ul style="margin:0 0 12px 18px;padding:0;">
+            ${spaces.map(s => `<li><strong>${s.name}</strong> — ${s.subtitle || ''} · Taxa: ${s.fee || 'Gratuito'} · ${(s.reservations || []).length} reserva(s)</li>`).join('')}
+          </ul>
+        `}
+      </div>
+    `
+  };
+  renderAll();
+}
+
+function downloadCondoReportXLSX(condoId) {
+  if (!window.XLSX) {
+    showToast('Biblioteca Excel não carregada. Use Imprimir / PDF.');
+    return;
+  }
+  const c = (AppState.db.condos || []).find(x => x.id === condoId);
+  if (!c) return;
+  const condoNameLower = String(c.name || '').trim().toLowerCase();
+  const residents = (AppState.db.residents || []).filter(r =>
+    r.condoId === c.id || String(r.condoName || '').trim().toLowerCase() === condoNameLower
+  );
+  const inspections = (AppState.db.inspections || []).filter(i =>
+    String(i.condoName || '').trim().toLowerCase() === condoNameLower
+  );
+  const pendings = (AppState.db.pendings || []).filter(p =>
+    String(p.condoName || '').trim().toLowerCase() === condoNameLower
+  );
+  const tickets = (AppState.db.tickets || []).filter(t =>
+    String(t.condoName || '').trim().toLowerCase() === condoNameLower
+  );
+  const spaces = (AppState.db.spaces || []).filter(sp => {
+    const spCondo = String(sp.condoName || '').trim().toLowerCase();
+    return !spCondo || spCondo === 'todos' || spCondo === condoNameLower;
+  });
+
+  const wb = window.XLSX.utils.book_new();
+  window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet([{
+    Condominio: c.name,
+    Cidade: c.city || '',
+    Endereco: c.address || '',
+    Sindico: c.syndic || '',
+    Status: c.status,
+    Unidades: c.units || 0,
+    Moradores: residents.length,
+    AreasComuns: spaces.length,
+    Pendencias: pendings.length,
+    Chamados: tickets.length,
+    Vistorias: inspections.length,
+    Conformidade: `${c.conformity ?? 100}%`
+  }]), 'Resumo');
+
+  window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(
+    residents.map(r => ({ Nome: r.fullName, Unidade: r.unit, CPF: r.cpf, Email: r.email || '' }))
+  ), 'Moradores');
+
+  window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(
+    pendings.map(p => ({ Titulo: p.title, Descricao: p.subtitle, Prioridade: p.priority, Status: p.status, Origem: p.origin, Data: p.date }))
+  ), 'Pendencias');
+
+  window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(
+    tickets.map(t => ({ ID: t.id, Titulo: t.title, Unidade: t.unit, Morador: t.author, Status: t.status, Prioridade: t.priority, Data: t.date }))
+  ), 'Chamados');
+
+  window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(
+    inspections.map(i => ({ Tipo: i.type, Data: i.date, Hora: i.time || '', Status: i.status, Vistoriador: i.inspector || '' }))
+  ), 'Vistorias');
+
+  const safeName = String(c.name || 'condominio').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  window.XLSX.writeFile(wb, `Relatorio_${safeName}.xlsx`);
+  showToast('Relatório Excel baixado!');
+}
+
+function renderAdmAreasComuns() {
+  const condos = AppState.db.condos || [];
+  const allSpaces = AppState.db.spaces || [];
+  const selectedCondo = AppState.admSpacesCondoFilter || 'Todos';
+
+  const spaces = allSpaces.filter(sp => {
+    if (selectedCondo === 'Todos') return true;
+    const spCondo = String(sp.condoName || '').trim().toLowerCase();
+    return spCondo === selectedCondo.trim().toLowerCase() || spCondo === 'todos' || !spCondo;
+  });
+
+  const selectedSpace = spaces.find(sp => sp.id === AppState.admSelectedSpaceId) || null;
+  if (AppState.admSelectedSpaceId && !selectedSpace) {
+    AppState.admSelectedSpaceId = null;
+  }
+
+  let calendarHtml = '';
+  if (selectedSpace) {
+    const year = AppState.admCalendarYear;
+    const month = AppState.admCalendarMonth;
+    const monthNames = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+    const weekDays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    let todayBrIso = '';
+    try {
+      todayBrIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+    } catch (e) {
+      todayBrIso = new Date().toISOString().slice(0, 10);
+    }
+
+    const cells = [];
+    for (let i = 0; i < firstDay; i++) cells.push('<div></div>');
+    for (let d = 1; d <= daysInMonth; d++) {
+      const mm = String(month + 1).padStart(2, '0');
+      const dd = String(d).padStart(2, '0');
+      const iso = `${year}-${mm}-${dd}`;
+      const br = `${dd}/${mm}/${year}`;
+      const isToday = iso === todayBrIso;
+      const res = (selectedSpace.reservations || []).find(r => r.date === br);
+
+      const bg = res ? '#fef2f2' : '#ffffff';
+      const border = isToday ? '#2563eb' : (res ? '#fecaca' : '#e2e8f0');
+      const badge = res
+        ? `<span style="font-size:10px;color:#dc2626;font-weight:700;">Ocupado${res.unit ? ` · ${res.unit}` : ''}</span>`
+        : `<span style="font-size:10px;color:#059669;font-weight:600;">Livre</span>`;
+
+      cells.push(`
+        <button type="button" onclick="handleAdminSpaceDayClick('${selectedSpace.id}', '${iso}')" style="background:${bg};border:${isToday ? '2px' : '1px'} solid ${border};border-radius:10px;padding:8px 4px;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;">
+          <span style="font-size:14px;font-weight:700;color:${isToday ? '#1d4ed8' : '#0f172a'};">${d}${isToday ? ' · Hoje' : ''}</span>
+          ${badge}
+        </button>
+      `);
+    }
+
+    const reservations = selectedSpace.reservations || [];
+    calendarHtml = `
+      <div style="margin-top:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <h3 style="font-size:16px;font-weight:800;color:#0f172a;margin:0;">📅 Calendário — ${selectedSpace.name}</h3>
+            <span style="font-size:12.5px;color:#64748b;">🏢 ${selectedSpace.condoName || 'Todos'} · ${selectedSpace.subtitle || ''} · Taxa: ${selectedSpace.fee || 'Gratuito'}</span>
+          </div>
+          <button class="btn-outline-sm" onclick="AppState.admSelectedSpaceId=null; renderAll();">Fechar Calendário</button>
+        </div>
+
+        <div class="app-card" style="margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <button class="btn-outline-sm" onclick="changeAdmSpaceMonth(-1)">‹ Anterior</button>
+            <div style="text-align:center;">
+              <h4 style="font-size:16px;font-weight:800;color:#0f172a;margin:0;">${monthNames[month]} ${year}</h4>
+              <span style="font-size:11.5px;color:#64748b;">Mesmo calendário disponibilizado para o morador · Clique em um dia para ver/reservar</span>
+            </div>
+            <button class="btn-outline-sm" onclick="changeAdmSpaceMonth(1)">Próximo ›</button>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:6px;text-align:center;">
+            ${weekDays.map(w => `<div style="font-size:11.5px;font-weight:700;color:#64748b;padding:4px 0;">${w}</div>`).join('')}
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;">
+            ${cells.join('')}
+          </div>
+
+          <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #f1f5f9;font-size:12px;color:#475569;">
+            <span>🟢 <strong>Livre:</strong> disponível para o morador</span>
+            <span>🔴 <strong>Ocupado:</strong> data reservada</span>
+          </div>
+        </div>
+
+        <div class="app-card">
+          <h4 style="font-size:14.5px;font-weight:700;color:#0f172a;margin-bottom:10px;">Reservas Agendadas (${reservations.length})</h4>
+          ${reservations.length === 0 ? `<p style="font-size:13px;color:#64748b;">Nenhuma reserva registrada nesta área comum.</p>` : reservations.map(r => `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:8px;background:#f8fafc;">
+              <div>
+                <strong style="font-size:13.5px;color:#0f172a;">📅 ${r.date}</strong>
+                <div style="font-size:12px;color:#64748b;">Unidade ${r.unit || '-'} · ${r.resident || 'Morador'}</div>
+              </div>
+              <button class="btn-outline-sm" style="color:#dc2626;border-color:#fecaca;" onclick="cancelAdminSpaceReservation('${selectedSpace.id}', '${escapeAttr(r.date)}')">Cancelar Reserva</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="section-header-row" style="flex-wrap:wrap;gap:10px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <label style="font-size:13px;font-weight:700;color:#475569;">Condomínio:</label>
+        <select class="form-control" style="max-width:280px;" onchange="AppState.admSpacesCondoFilter=this.value; AppState.admSelectedSpaceId=null; renderAll();">
+          <option value="Todos" ${selectedCondo === 'Todos' ? 'selected' : ''}>Todos os condomínios (${allSpaces.length})</option>
+          ${condos.map(c => `<option value="${escapeAttr(c.name)}" ${selectedCondo === c.name ? 'selected' : ''}>${c.name}</option>`).join('')}
+        </select>
+      </div>
+      <button class="btn-solid-sm" onclick="openNewSpaceModal('${selectedCondo !== 'Todos' ? escapeAttr(selectedCondo) : ''}')">+ Nova Área Comum</button>
+    </div>
+
+    ${spaces.length === 0 ? `
+      <div class="empty-state-box">
+        <div class="empty-icon">📅</div>
+        <h4>Nenhuma área comum cadastrada</h4>
+        <p>Cadastre salão de festas, churrasqueira ou outros espaços para liberar o calendário de reservas aos moradores.</p>
+        <button class="btn-solid-sm" onclick="openNewSpaceModal('${selectedCondo !== 'Todos' ? escapeAttr(selectedCondo) : ''}')">+ Cadastrar Área Comum</button>
+      </div>
+    ` : `
+      <div class="cards-grid-list">
+        ${spaces.map(sp => {
+          const isSel = selectedSpace && selectedSpace.id === sp.id;
+          return `
+            <div class="app-card clickable" onclick="AppState.admSelectedSpaceId='${sp.id}'; renderAll();" style="border-color:${isSel ? '#2563eb' : '#e2e8f0'};background:${isSel ? '#eff6ff' : '#ffffff'};">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+                <div>
+                  <h4 style="font-size:15px;font-weight:700;color:#0f172a;">📅 ${sp.name}</h4>
+                  <p style="font-size:12.5px;color:#475569;margin-top:3px;">${sp.subtitle || 'Área comum'}</p>
+                  <p style="font-size:12px;color:#64748b;margin-top:6px;">🏢 ${sp.condoName || 'Todos'} · Taxa: <strong>${sp.fee || 'Gratuito'}</strong></p>
+                </div>
+                <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+                  <span class="status-badge info">${(sp.reservations || []).length} reserva(s)</span>
+                  <span style="font-size:11.5px;font-weight:700;color:#2563eb;">Abrir Calendário →</span>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `}
+
+    ${calendarHtml}
+  `;
+}
+
+function changeAdmSpaceMonth(delta) {
+  let m = AppState.admCalendarMonth + delta;
+  let y = AppState.admCalendarYear;
+  if (m < 0) { m = 11; y -= 1; }
+  if (m > 11) { m = 0; y += 1; }
+  AppState.admCalendarMonth = m;
+  AppState.admCalendarYear = y;
+  renderAll();
+}
+
+function handleAdminSpaceDayClick(spaceId, isoDate) {
+  const sp = (AppState.db.spaces || []).find(x => x.id === spaceId);
+  if (!sp) return;
+  const [y, m, d] = isoDate.split('-');
+  const brDate = `${d}/${m}/${y}`;
+  const existing = (sp.reservations || []).find(r => r.date === brDate);
+  if (existing) {
+    AppState.activeModal = {
+      title: `Reserva — ${sp.name}`,
+      html: `
+        <p style="font-size:14px;color:#0f172a;margin-bottom:8px;">📅 Data: <strong>${brDate}</strong></p>
+        <p style="font-size:13px;color:#475569;margin-bottom:16px;">Reservado por: <strong>${existing.resident || 'Morador'}</strong> (Unidade ${existing.unit || '-'})</p>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button class="btn-outline-sm" onclick="closeModal()">Fechar</button>
+          <button class="btn-solid-sm" style="background:#dc2626;" onclick="cancelAdminSpaceReservation('${sp.id}', '${escapeAttr(brDate)}'); closeModal();">Cancelar Reserva</button>
+        </div>
+      `
+    };
+    renderAll();
+    return;
+  }
+
+  AppState.activeModal = {
+    title: `Reservar ${sp.name} (${brDate})`,
+    html: `
+      <div class="form-group">
+        <label class="form-label">Morador / Responsável</label>
+        <input type="text" id="admResName" class="form-control" placeholder="Ex: João Silva ou Administração" value="Administração" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Unidade</label>
+        <input type="text" id="admResUnit" class="form-control" placeholder="Ex: 101" value="Gestão" />
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button class="btn-outline-sm" onclick="closeModal()">Cancelar</button>
+        <button class="btn-solid-sm" onclick="confirmAdminSpaceReservation('${sp.id}', '${escapeAttr(brDate)}')">Confirmar Reserva</button>
+      </div>
+    `
+  };
+  renderAll();
+}
+
+function confirmAdminSpaceReservation(spaceId, brDate) {
+  const sp = (AppState.db.spaces || []).find(x => x.id === spaceId);
+  if (!sp) return;
+  const resident = document.getElementById('admResName')?.value.trim() || 'Administração';
+  const unit = document.getElementById('admResUnit')?.value.trim() || 'Gestão';
+  if (!Array.isArray(sp.reservations)) sp.reservations = [];
+  if (sp.reservations.some(r => r.date === brDate)) {
+    showToast('Esta data já está reservada.');
+    return;
+  }
+  sp.reservations.push({ date: brDate, unit, resident });
+  window.CondoData.saveDB(AppState.db);
+  syncAdminRow('spaces', {
+    id: sp.id,
+    condo_name: sp.condoName || 'Todos',
+    name: sp.name,
+    subtitle: sp.subtitle,
+    fee: sp.fee,
+    rules: sp.rules,
+    reservations: sp.reservations
+  });
+  closeModal();
+  showToast(`Reserva confirmada para ${brDate}!`);
+}
+
+function cancelAdminSpaceReservation(spaceId, brDate) {
+  const sp = (AppState.db.spaces || []).find(x => x.id === spaceId);
+  if (!sp) return;
+  sp.reservations = (sp.reservations || []).filter(r => r.date !== brDate);
+  window.CondoData.saveDB(AppState.db);
+  syncAdminRow('spaces', {
+    id: sp.id,
+    condo_name: sp.condoName || 'Todos',
+    name: sp.name,
+    subtitle: sp.subtitle,
+    fee: sp.fee,
+    rules: sp.rules,
+    reservations: sp.reservations
+  });
+  showToast(`Reserva de ${brDate} cancelada.`);
+  renderAll();
+}
+
+function getSelectedExportCondoIds() {
+  const condos = AppState.db.condos || [];
+  if (!Array.isArray(AppState.exportCondoIds)) {
+    return condos.map(c => c.id);
+  }
+  return AppState.exportCondoIds.filter(id => condos.some(c => c.id === id));
+}
+
+function toggleExportCondoId(condoId) {
+  const current = new Set(getSelectedExportCondoIds());
+  if (current.has(condoId)) current.delete(condoId);
+  else current.add(condoId);
+  AppState.exportCondoIds = Array.from(current);
+  renderAll();
+}
+
+function setAllExportCondos(selectAll) {
+  AppState.exportCondoIds = selectAll ? (AppState.db.condos || []).map(c => c.id) : [];
+  renderAll();
+}
+
+function renderAdmCondominosExport() {
+  const condos = AppState.db.condos || [];
+  const residentsAll = AppState.db.residents || [];
+  const selectedIds = getSelectedExportCondoIds();
+  const selectedCondos = condos.filter(c => selectedIds.includes(c.id));
+
+  const summaryRows = selectedCondos.map(c => {
+    const cNameLower = String(c.name || '').trim().toLowerCase();
+    const resList = residentsAll.filter(r =>
+      r.condoId === c.id || String(r.condoName || '').trim().toLowerCase() === cNameLower
+    );
+    return { condo: c, count: resList.length, residents: resList };
+  });
+  const totalSelectedResidents = summaryRows.reduce((acc, row) => acc + row.count, 0);
+
+  return `
+    <div class="app-card" style="margin-top:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+        <div>
+          <h4 style="font-size:16px;font-weight:800;color:#0f172a;margin:0;">📤 Exportar Relatório de Moradores em Lote</h4>
+          <p style="font-size:13px;color:#64748b;margin-top:4px;">Selecione os condomínios desejados para visualizar a quantidade de moradores e exportar o relatório.</p>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-outline-sm" onclick="setAllExportCondos(true)">Selecionar Todos</button>
+          <button class="btn-outline-sm" onclick="setAllExportCondos(false)">Limpar Seleção</button>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:16px;">
+        ${condos.map(c => {
+          const checked = selectedIds.includes(c.id);
+          const cNameLower = String(c.name || '').trim().toLowerCase();
+          const cnt = residentsAll.filter(r => r.condoId === c.id || String(r.condoName || '').trim().toLowerCase() === cNameLower).length;
+          return `
+            <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid ${checked ? '#2563eb' : '#e2e8f0'};background:${checked ? '#eff6ff' : '#ffffff'};border-radius:10px;cursor:pointer;">
+              <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleExportCondoId('${c.id}')" />
+              <div>
+                <div style="font-size:13.5px;font-weight:700;color:#0f172a;">${c.name}</div>
+                <div style="font-size:12px;color:#64748b;">${cnt} morador(es) · ${c.units || 0} unid.</div>
+              </div>
+            </label>
+          `;
+        }).join('')}
+      </div>
+
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <strong style="font-size:14px;color:#0f172a;">Resumo da Exportação (${selectedCondos.length} condomínio(s))</strong>
+          <span class="status-badge paid">Total: ${totalSelectedResidents} morador(es)</span>
+        </div>
+        ${summaryRows.length === 0 ? `<p style="font-size:13px;color:#64748b;">Selecione ao menos um condomínio acima.</p>` : `
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;">
+            ${summaryRows.map(row => `
+              <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:12.5px;">
+                <div style="font-weight:700;color:#0f172a;">${row.condo.name}</div>
+                <div style="color:#475569;">Moradores: <strong>${row.count}</strong> / ${row.condo.units || 0} unid.</div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button class="btn-solid-sm" onclick="exportResidentsBatchXLSX()" ${selectedCondos.length === 0 ? 'disabled' : ''}>📊 Exportar Excel (.xlsx)</button>
+        <button class="btn-outline-sm" onclick="exportResidentsBatchPDF()" ${selectedCondos.length === 0 ? 'disabled' : ''}>🖨️ Imprimir / Salvar PDF</button>
+      </div>
+    </div>
+  `;
+}
+
+function exportResidentsBatchXLSX() {
+  if (!window.XLSX) {
+    showToast('Biblioteca Excel não carregada.');
+    return;
+  }
+  const condos = AppState.db.condos || [];
+  const residentsAll = AppState.db.residents || [];
+  const selectedIds = getSelectedExportCondoIds();
+  const selectedCondos = condos.filter(c => selectedIds.includes(c.id));
+  if (selectedCondos.length === 0) {
+    showToast('Selecione ao menos um condomínio.');
+    return;
+  }
+
+  const summarySheetRows = [];
+  const residentsSheetRows = [];
+  let grandTotal = 0;
+
+  selectedCondos.forEach(c => {
+    const cNameLower = String(c.name || '').trim().toLowerCase();
+    const resList = residentsAll.filter(r =>
+      r.condoId === c.id || String(r.condoName || '').trim().toLowerCase() === cNameLower
+    );
+    grandTotal += resList.length;
+    summarySheetRows.push({
+      Condominio: c.name,
+      Cidade: c.city || '',
+      Unidades: Number(c.units || 0),
+      MoradoresCadastrados: resList.length
+    });
+    resList.forEach(r => {
+      residentsSheetRows.push({
+        Condominio: c.name,
+        Unidade: r.unit || '',
+        NomeCompleto: r.fullName || '',
+        CPF: r.cpf || '',
+        Email: r.email || ''
+      });
+    });
+  });
+
+  summarySheetRows.push({
+    Condominio: 'TOTAL GERAL',
+    Cidade: '',
+    Unidades: selectedCondos.reduce((a, c) => a + Number(c.units || 0), 0),
+    MoradoresCadastrados: grandTotal
+  });
+
+  const wb = window.XLSX.utils.book_new();
+  window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(summarySheetRows), 'Resumo por Condominio');
+  window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(
+    residentsSheetRows.length > 0 ? residentsSheetRows : [{ Condominio: '-', Unidade: '-', NomeCompleto: 'Sem moradores', CPF: '-', Email: '-' }]
+  ), 'Moradores');
+  window.XLSX.writeFile(wb, `Relatorio_Moradores_${todayFormatted().replace(/\//g, '-')}.xlsx`);
+  showToast(`Exportação concluída (${grandTotal} moradores)!`);
+}
+
+function exportResidentsBatchPDF() {
+  const condos = AppState.db.condos || [];
+  const residentsAll = AppState.db.residents || [];
+  const selectedIds = getSelectedExportCondoIds();
+  const selectedCondos = condos.filter(c => selectedIds.includes(c.id));
+  if (selectedCondos.length === 0) {
+    showToast('Selecione ao menos um condomínio.');
+    return;
+  }
+  const total = selectedCondos.reduce((acc, c) => {
+    const cNameLower = String(c.name || '').trim().toLowerCase();
+    return acc + residentsAll.filter(r => r.condoId === c.id || String(r.condoName || '').trim().toLowerCase() === cNameLower).length;
+  }, 0);
+
+  AppState.activeModal = {
+    title: 'Relatório de Moradores por Condomínio',
+    maximized: true,
+    headerActions: `<button class="btn-solid-sm" onclick="exportInspectionReportPDF()">🖨️ Imprimir / Salvar PDF</button>`,
+    html: `
+      <div style="font-size:13px;color:#334155;">
+        <p style="margin-bottom:12px;">Total selecionado: <strong>${selectedCondos.length} condomínio(s)</strong> · <strong>${total} morador(es)</strong> · Gerado em ${todayFormatted()}</p>
+        ${selectedCondos.map(c => {
+          const cNameLower = String(c.name || '').trim().toLowerCase();
+          const resList = residentsAll.filter(r => r.condoId === c.id || String(r.condoName || '').trim().toLowerCase() === cNameLower);
+          return `
+            <div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:12px;">
+              <div style="font-size:14.5px;font-weight:800;color:#0f172a;margin-bottom:6px;">🏢 ${c.name} — ${resList.length} morador(es) / ${c.units || 0} unidades</div>
+              ${resList.length === 0 ? '<p style="color:#64748b;margin:0;">Nenhum morador cadastrado.</p>' : `
+                <ul style="margin:0 0 0 18px;padding:0;">
+                  ${resList.map(r => `<li><strong>${r.fullName}</strong> · Unidade ${r.unit || '-'} · CPF: ${r.cpf || '-'}</li>`).join('')}
+                </ul>
+              `}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `
+  };
+  renderAll();
+}
+
 function renderAdmCondominos() {
   const hasCondos = AppState.db.condos.length > 0;
   const residentsAll = AppState.db.residents || [];
-  const activeTab = AppState.condominosTab === 'Importar' ? 'Importar' : 'Lista';
+  const activeTab = AppState.condominosTab === 'Importar'
+    ? 'Importar'
+    : (AppState.condominosTab === 'Exportar' ? 'Exportar' : 'Lista');
 
   const residents = residentsAll.filter(r => {
     const q = AppState.condominosSearch.toLowerCase();
@@ -2376,6 +2985,9 @@ function renderAdmCondominos() {
         <button class="filter-pill ${activeTab === 'Importar' ? 'active' : ''}" onclick="AppState.condominosTab='Importar'; renderAll();">
           📥 Importar em Lote
         </button>
+        <button class="filter-pill ${activeTab === 'Exportar' ? 'active' : ''}" onclick="AppState.condominosTab='Exportar'; renderAll();">
+          📤 Exportar em Lote
+        </button>
       </div>
 
       ${hasCondos ? `
@@ -2389,10 +3001,10 @@ function renderAdmCondominos() {
       <div class="empty-state-box">
         <div class="empty-icon">🏢</div>
         <h4>Cadastre um condomínio primeiro</h4>
-        <p>Para cadastrar ou importar seus condôminos, primeiro cadastre ao menos um condomínio.</p>
+        <p>Para cadastrar, importar ou exportar seus condôminos, primeiro cadastre ao menos um condomínio.</p>
         <button class="btn-solid-sm" onclick="openNewCondoModal()">+ Cadastrar Primeiro Condomínio</button>
       </div>
-    ` : activeTab === 'Importar' ? renderAdmCondominosImport() : `
+    ` : activeTab === 'Importar' ? renderAdmCondominosImport() : activeTab === 'Exportar' ? renderAdmCondominosExport() : `
       <div class="section-header-row" style="margin-top:8px;">
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;flex:1;">
           <input
@@ -4149,7 +4761,7 @@ function saveNewDocument() {
   showToast('Documento publicado!');
 }
 
-function openNewSpaceModal() {
+function openNewSpaceModal(defaultCondo = '') {
   const condos = AppState.db.condos || [];
   AppState.activeModal = {
     title: 'Cadastrar Área Comum',
@@ -4157,8 +4769,8 @@ function openNewSpaceModal() {
       <div class="form-group">
         <label class="form-label">Condomínio</label>
         <select id="newSpCondo" class="form-control">
-          <option value="Todos">Todos os condomínios</option>
-          ${condos.map(c => `<option value="${escapeAttr(c.name)}">${c.name}</option>`).join('')}
+          <option value="Todos" ${!defaultCondo || defaultCondo === 'Todos' ? 'selected' : ''}>Todos os condomínios</option>
+          ${condos.map(c => `<option value="${escapeAttr(c.name)}" ${c.name === defaultCondo ? 'selected' : ''}>${c.name}</option>`).join('')}
         </select>
       </div>
       <div class="form-group">
@@ -4202,6 +4814,7 @@ function saveNewSpace() {
   window.CondoData.saveDB(AppState.db);
   syncAdminRow('spaces', {
     id: newSp.id,
+    condo_name: newSp.condoName,
     name: newSp.name,
     subtitle: newSp.subtitle,
     fee: newSp.fee,

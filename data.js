@@ -360,6 +360,7 @@ async function fetchSyndicWorkspaceCloud(syndicId) {
     })),
     spaces: (spacesRes.data || []).map(s => ({
       id: s.id,
+      condoName: s.condo_name || 'Todos',
       name: s.name,
       subtitle: s.subtitle,
       fee: s.fee,
