@@ -4777,10 +4777,17 @@ function saveNewInspection() {
 function snapshotAdminTicketDraft() {
   AppState.admDraftTicket = {
     condo: document.getElementById('admTicketCondo')?.value || AppState.admDraftTicket?.condo || '',
-    title: document.getElementById('admTicketTitle')?.value || AppState.admDraftTicket?.title || '',
-    desc: document.getElementById('admTicketDesc')?.value || AppState.admDraftTicket?.desc || '',
+    statusType: AppState.admDraftTicket?.statusType || 'Pendente',
+    deadline: document.getElementById('admTicketDeadline')?.value ?? AppState.admDraftTicket?.deadline ?? '24h para a conclusão',
+    desc: document.getElementById('admTicketDesc')?.value ?? AppState.admDraftTicket?.desc ?? '',
     prio: document.getElementById('admTicketPrio')?.value || AppState.admDraftTicket?.prio || 'Média'
   };
+}
+
+function setAdminTicketStatusType(statusType) {
+  snapshotAdminTicketDraft();
+  AppState.admDraftTicket.statusType = statusType;
+  openAdminNewTicketModal(true);
 }
 
 function handleAdminTicketPhotoSelect(e) {
@@ -4829,7 +4836,7 @@ function removeAdminDraftPhoto(idx) {
 
 function openAdminNewTicketModal(keepDraft = false) {
   if (!keepDraft) {
-    AppState.admDraftTicket = {};
+    AppState.admDraftTicket = { statusType: 'Pendente', deadline: '24h para a conclusão' };
     AppState.admDraftPhotos = [];
   }
   const availableCondos = filterByInspectorCondos(AppState.db.condos, 'name');
@@ -4837,10 +4844,12 @@ function openAdminNewTicketModal(keepDraft = false) {
   const draft = AppState.admDraftTicket || {};
   const photos = Array.isArray(AppState.admDraftPhotos) ? AppState.admDraftPhotos : [];
   const selCondo = draft.condo || availableCondos[0]?.name || '';
+  const statusType = draft.statusType === 'Conforme' ? 'Conforme' : 'Pendente';
+  const deadlineVal = draft.deadline !== undefined ? draft.deadline : '24h para a conclusão';
   const selPrio = draft.prio || 'Média';
 
   AppState.activeModal = {
-    title: 'Abrir Chamado / Registrar Pendência',
+    title: 'Abrir Chamado / Registrar Ocorrência',
     html: `
       <div class="form-group">
         <label class="form-label">Condomínio</label>
@@ -4874,26 +4883,50 @@ function openAdminNewTicketModal(keepDraft = false) {
       </div>
 
       <div class="form-group">
-        <label class="form-label">Título do Problema</label>
-        <input type="text" id="admTicketTitle" class="form-control" placeholder="Ex: Vazamento na garagem" value="${escapeAttr(draft.title || '')}" oninput="snapshotAdminTicketDraft()" />
+        <label class="form-label">Status</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <button
+            type="button"
+            onclick="setAdminTicketStatusType('Conforme')"
+            style="padding:11px 12px;border-radius:10px;font-size:13.5px;font-weight:700;cursor:pointer;border:2px solid ${statusType === 'Conforme' ? '#059669' : '#cbd5e1'};background:${statusType === 'Conforme' ? '#ecfdf5' : '#ffffff'};color:${statusType === 'Conforme' ? '#059669' : '#475569'};"
+          >
+            ✓ Conforme (OK)
+          </button>
+          <button
+            type="button"
+            onclick="setAdminTicketStatusType('Pendente')"
+            style="padding:11px 12px;border-radius:10px;font-size:13.5px;font-weight:700;cursor:pointer;border:2px solid ${statusType === 'Pendente' ? '#d97706' : '#cbd5e1'};background:${statusType === 'Pendente' ? '#fffbeb' : '#ffffff'};color:${statusType === 'Pendente' ? '#b45309' : '#475569'};"
+          >
+            ⚠️ Pendente
+          </button>
+        </div>
       </div>
+
+      ${statusType === 'Pendente' ? `
+        <div class="form-group">
+          <label class="form-label">Prazo para Conclusão</label>
+          <input type="text" id="admTicketDeadline" class="form-control" value="${escapeAttr(deadlineVal)}" placeholder="Ex: 24h para a conclusão / 48h / 3 dias" oninput="snapshotAdminTicketDraft()" />
+        </div>
+      ` : ''}
 
       <div class="form-group">
         <label class="form-label">Descrição Detalhada</label>
-        <textarea id="admTicketDesc" class="form-control" placeholder="Descreva o problema e a localização exata..." oninput="snapshotAdminTicketDraft()">${draft.desc || ''}</textarea>
+        <textarea id="admTicketDesc" class="form-control" placeholder="Descreva os detalhes e a localização exata..." oninput="snapshotAdminTicketDraft()">${draft.desc || ''}</textarea>
       </div>
 
-      <div class="form-group">
-        <label class="form-label">Prioridade (visível apenas para Gestor / Vistoriador)</label>
-        <select id="admTicketPrio" class="form-control" onchange="snapshotAdminTicketDraft()">
-          <option value="Urgente" ${selPrio === 'Urgente' ? 'selected' : ''}>Urgente</option>
-          <option value="Alta" ${selPrio === 'Alta' ? 'selected' : ''}>Alta</option>
-          <option value="Média" ${selPrio === 'Média' ? 'selected' : ''}>Média</option>
-          <option value="Baixa" ${selPrio === 'Baixa' ? 'selected' : ''}>Baixa</option>
-        </select>
-      </div>
+      ${statusType === 'Pendente' ? `
+        <div class="form-group">
+          <label class="form-label">Prioridade (visível apenas para Gestor / Vistoriador)</label>
+          <select id="admTicketPrio" class="form-control" onchange="snapshotAdminTicketDraft()">
+            <option value="Urgente" ${selPrio === 'Urgente' ? 'selected' : ''}>Urgente</option>
+            <option value="Alta" ${selPrio === 'Alta' ? 'selected' : ''}>Alta</option>
+            <option value="Média" ${selPrio === 'Média' ? 'selected' : ''}>Média</option>
+            <option value="Baixa" ${selPrio === 'Baixa' ? 'selected' : ''}>Baixa</option>
+          </select>
+        </div>
+      ` : ''}
 
-      <button class="btn-primary-blue" onclick="saveAdminNewTicket()">Registrar Chamado</button>
+      <button class="btn-primary-blue" onclick="saveAdminNewTicket()">Registrar</button>
     `
   };
   renderAll();
@@ -4901,43 +4934,63 @@ function openAdminNewTicketModal(keepDraft = false) {
 
 function saveAdminNewTicket() {
   const condoName = document.getElementById('admTicketCondo')?.value.trim() || 'Condomínio';
-  const title = document.getElementById('admTicketTitle')?.value.trim() || '';
-  const description = document.getElementById('admTicketDesc')?.value.trim() || title;
-  const priority = document.getElementById('admTicketPrio')?.value || 'Média';
-  if (!title) {
-    showToast('Informe o título do problema.');
+  const statusType = AppState.admDraftTicket?.statusType === 'Conforme' ? 'Conforme' : 'Pendente';
+  const deadline = statusType === 'Pendente' ? (document.getElementById('admTicketDeadline')?.value.trim() || '24h para a conclusão') : '';
+  const description = document.getElementById('admTicketDesc')?.value.trim() || '';
+  const priority = statusType === 'Pendente' ? (document.getElementById('admTicketPrio')?.value || 'Média') : 'Baixa';
+
+  if (!description) {
+    showToast('Informe a descrição detalhada.');
     return;
   }
 
   const today = todayFormatted();
   const id = `#CH-${1000 + AppState.db.tickets.length + 1}`;
-  const pendingPriority = (priority === 'Urgente' || priority === 'Alta') ? 'Urgente' : priority;
-  const newPending = createPendingRecord({
-    title,
-    subtitle: description.slice(0, 70),
-    condoName,
-    priority: pendingPriority,
-    origin: `Chamado ${id}`
-  });
+  const autoTitle = statusType === 'Conforme'
+    ? `Conforme — ${description.slice(0, 50)}`
+    : description.slice(0, 60);
+
+  let linkedPendingId = null;
+  if (statusType === 'Pendente') {
+    const pendingPriority = (priority === 'Urgente' || priority === 'Alta') ? 'Urgente' : priority;
+    const newPending = createPendingRecord({
+      title: autoTitle,
+      subtitle: description.slice(0, 70),
+      condoName,
+      priority: pendingPriority,
+      origin: `Chamado ${id}`
+    });
+    linkedPendingId = newPending.id;
+    newPending.linkedTicketId = id;
+  }
+
+  const history = [
+    {
+      date: today,
+      text: statusType === 'Conforme'
+        ? 'Registro marcado como Conforme (OK) pela equipe de gestão.'
+        : `Chamado registrado como Pendente pela equipe de gestão. Prazo definido: ${deadline}.`
+    }
+  ];
 
   const newTicket = {
     id,
-    title,
+    title: autoTitle,
     category: 'Geral',
     description,
     date: today,
     shortDate: today.slice(0, 5),
-    status: 'Aberto',
+    status: statusType === 'Conforme' ? 'Concluído' : 'Em andamento',
     priority,
+    deadline,
     condoName,
     unit: 'Administração',
     author: AppState.db.currentUser.admin.fullName || 'Gestor',
     visibleToResident: true,
-    linkedPendingId: newPending.id,
+    linkedPendingId,
     photos: [...(AppState.admDraftPhotos || [])],
-    history: [{ date: today, text: 'Chamado registrado pela equipe de gestão.' }]
+    history
   };
-  newPending.linkedTicketId = newTicket.id;
 
   AppState.db.tickets.unshift(newTicket);
   AppState.admDraftTicket = {};
@@ -4945,7 +4998,7 @@ function saveAdminNewTicket() {
   window.CondoData.saveDB(AppState.db);
   syncTicketRowCloud(newTicket);
   closeModal();
-  showToast(`Chamado ${id} e pendência registrados!`);
+  showToast(statusType === 'Conforme' ? `Registro ${id} salvo como Conforme!` : `Chamado ${id} e pendência registrados!`);
 }
 
 function exportInspectionReportPDF() {
