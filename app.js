@@ -360,10 +360,12 @@ async function handleUnifiedLoginSubmit(e) {
   }
 
   if (role === 'admin') {
-    const email = document.getElementById('loginEmailInput')?.value.trim().toLowerCase() || '';
+    const identifier = document.getElementById('loginEmailInput')?.value.trim() || '';
+    const identifierLower = identifier.toLowerCase();
+    const identifierDigits = identifier.replace(/\D/g, '');
     const password = document.getElementById('loginPassInput')?.value || '';
-    if (!email || !password) {
-      showToast('Informe seu e-mail e senha.');
+    if (!identifier || !password) {
+      showToast('Informe seu e-mail ou CPF e a senha.');
       return;
     }
 
@@ -371,7 +373,7 @@ async function handleUnifiedLoginSubmit(e) {
       AppState.authLoading = true;
       renderAll();
 
-      const res = await window.CondoCloud.loginSyndicCloud({ email, password });
+      const res = await window.CondoCloud.loginSyndicCloud({ email: identifierLower, identifier, password });
       if (!res.ok) {
         AppState.authLoading = false;
         showToast('Erro no login: ' + res.error);
@@ -399,10 +401,10 @@ async function handleUnifiedLoginSubmit(e) {
       AppState.db.currentUser.admin = {
         id: prof.id,
         name: (prof.full_name || 'Gestor').split(' ')[0],
-        fullName: prof.full_name || email,
+        fullName: prof.full_name || prof.email || identifier,
         cpf: prof.cpf || '',
         role: 'Síndico / Gestor',
-        email: prof.email || email,
+        email: prof.email || (identifier.includes('@') ? identifierLower : ''),
         phone: prof.phone || '',
         dateLabel: getTodayLabel()
       };
@@ -419,21 +421,25 @@ async function handleUnifiedLoginSubmit(e) {
     }
 
     // Modo local
-    const acc = (AppState.db.syndicAccounts || []).find(a =>
-      (a.email === email || a.cpf === email) && a.password === password
-    );
+    const acc = (AppState.db.syndicAccounts || []).find(a => {
+      const accEmail = String(a.email || '').trim().toLowerCase();
+      const accCpfDigits = String(a.cpf || '').replace(/\D/g, '');
+      const matchesEmail = identifier.includes('@') && accEmail === identifierLower;
+      const matchesCpf = identifierDigits.length === 11 && accCpfDigits === identifierDigits;
+      return (matchesEmail || matchesCpf || accEmail === identifierLower) && a.password === password;
+    });
     if ((AppState.db.syndicAccounts || []).length > 0 && !acc) {
-      showToast('E-mail ou senha incorretos.');
+      showToast('E-mail, CPF ou senha incorretos.');
       return;
     }
 
     AppState.db.currentUser.admin = {
       id: acc?.id || 'syn-local',
       name: acc ? acc.fullName.split(' ')[0] : 'Gestor',
-      fullName: acc ? acc.fullName : email,
-      cpf: acc?.cpf || '',
+      fullName: acc ? acc.fullName : identifier,
+      cpf: acc?.cpf || (identifierDigits.length === 11 ? formatCPFFromDigits(identifierDigits) : ''),
       role: 'Síndico / Gestor',
-      email,
+      email: acc?.email || (identifier.includes('@') ? identifierLower : ''),
       phone: acc?.phone || '',
       dateLabel: getTodayLabel()
     };
@@ -1099,7 +1105,7 @@ function renderWebLoginPage() {
             <form class="login-form-box" onsubmit="handleUnifiedLoginSubmit(event)">
               <div class="input-with-icon">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-                <input type="email" id="loginEmailInput" placeholder="E-mail do Síndico / Gestor" required />
+                <input type="text" id="loginEmailInput" placeholder="E-mail ou CPF do Síndico / Gestor" autocomplete="username" required />
               </div>
 
               <div class="input-with-icon">

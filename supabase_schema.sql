@@ -480,7 +480,32 @@ begin
 end;
 $$;
 
+create or replace function public.get_syndic_email_by_cpf(p_cpf text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_clean_cpf text;
+  v_email text;
+begin
+  v_clean_cpf := regexp_replace(coalesce(p_cpf, ''), '\D', '', 'g');
+  if length(v_clean_cpf) <> 11 then
+    return null;
+  end if;
+
+  select email into v_email
+  from public.profiles
+  where regexp_replace(coalesce(cpf, ''), '\D', '', 'g') = v_clean_cpf
+  limit 1;
+
+  return v_email;
+end;
+$$;
+
 -- Permite chamadas das RPCs para usuários anônimos e autenticados
+grant execute on function public.get_syndic_email_by_cpf(text) to anon, authenticated;
 grant execute on function public.create_resident_account(text, text, text, text, text, text, text, text) to authenticated;
 grant execute on function public.resident_login_and_fetch(text, text) to anon, authenticated;
 grant execute on function public.resident_create_ticket(text, text, text, text, text, text, text, text, text, text, text, text, text, jsonb) to anon, authenticated;

@@ -206,11 +206,43 @@ async function signupSyndicCloud({ fullName, cpf, email, phone, password }) {
   };
 }
 
-async function loginSyndicCloud({ email, password }) {
+async function loginSyndicCloud({ email, identifier, password }) {
   const sb = getSupabaseClient();
   if (!sb) return { ok: false, error: 'Supabase não configurado.' };
 
-  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  let loginEmail = String(email || identifier || '').trim();
+  if (!loginEmail.includes('@')) {
+    const cleanCpf = loginEmail.replace(/\D/g, '');
+    if (cleanCpf.length !== 11) {
+      return { ok: false, error: 'Informe um e-mail válido ou CPF com 11 dígitos.' };
+    }
+
+    let resolvedEmail = '';
+    const rpcRes = await sb.rpc('get_syndic_email_by_cpf', { p_cpf: cleanCpf });
+    if (!rpcRes.error && rpcRes.data) {
+      resolvedEmail = String(rpcRes.data).trim();
+    } else {
+      const formattedCpf = cleanCpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+      const profLookup = await sb
+        .from('profiles')
+        .select('email')
+        .or(`cpf.eq.${formattedCpf},cpf.eq.${cleanCpf}`)
+        .limit(1)
+        .maybeSingle();
+      if (!profLookup.error && profLookup.data?.email) {
+        resolvedEmail = String(profLookup.data.email).trim();
+      } else if (rpcRes.error && /does not exist|PGRST202/i.test(String(rpcRes.error.message || rpcRes.error.code || ''))) {
+        return { ok: false, error: 'Login por CPF requer executar a função get_syndic_email_by_cpf no Supabase (supabase_schema.sql). Entre com seu e-mail.' };
+      }
+    }
+
+    if (!resolvedEmail) {
+      return { ok: false, error: 'CPF não encontrado. Verifique o CPF ou entre com seu e-mail.' };
+    }
+    loginEmail = resolvedEmail;
+  }
+
+  const { data, error } = await sb.auth.signInWithPassword({ email: loginEmail, password });
   if (error) return { ok: false, error: error.message };
 
   const user = data.user;
@@ -220,9 +252,9 @@ async function loginSyndicCloud({ email, password }) {
     const meta = user.user_metadata || {};
     const fallbackProfile = {
       id: user.id,
-      full_name: meta.full_name || email.split('@')[0],
+      full_name: meta.full_name || loginEmail.split('@')[0],
       cpf: meta.cpf || '',
-      email: user.email || email,
+      email: user.email || loginEmail,
       phone: '',
       role: 'admin'
     };
