@@ -486,3 +486,16 @@ grant execute on function public.resident_login_and_fetch(text, text) to anon, a
 grant execute on function public.resident_create_ticket(text, text, text, text, text, text, text, text, text, text, text, text, text, jsonb) to anon, authenticated;
 grant execute on function public.resident_pay_boleto(text, text, text, text, text) to anon, authenticated;
 grant execute on function public.resident_reserve_space(text, text, text, jsonb) to anon, authenticated;
+
+-- Bucket público para fotos de chamados, vistorias e pendências (link direto no WhatsApp)
+insert into storage.buckets (id, name, public)
+values ('condo-photos', 'condo-photos', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists "Public read condo-photos" on storage.objects;
+create policy "Public read condo-photos" on storage.objects
+  for select using (bucket_id = 'condo-photos');
+
+drop policy if exists "Anyone can upload condo-photos" on storage.objects;
+create policy "Anyone can upload condo-photos" on storage.objects
+  for insert with check (bucket_id = 'condo-photos');

@@ -433,6 +433,39 @@ async function deleteRowCloud(table, id) {
   await sb.from(table).delete().eq('id', id);
 }
 
+async function uploadPhotoCloud(dataUrl, folder = 'pendencias') {
+  const sb = getSupabaseClient();
+  if (!sb || !dataUrl) return null;
+  if (String(dataUrl).startsWith('http://') || String(dataUrl).startsWith('https://')) {
+    return dataUrl;
+  }
+  const match = String(dataUrl).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return null;
+  const mime = match[1];
+  const b64 = match[2];
+  const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blob = new Blob([bytes], { type: mime });
+    const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const { error } = await sb.storage.from('condo-photos').upload(filePath, blob, {
+      contentType: mime,
+      upsert: false
+    });
+    if (error) {
+      console.error('Erro upload condo-photos:', error);
+      return null;
+    }
+    const { data } = sb.storage.from('condo-photos').getPublicUrl(filePath);
+    return data?.publicUrl || null;
+  } catch (e) {
+    console.error('Erro ao enviar foto para Storage:', e);
+    return null;
+  }
+}
+
 async function logoutCloud() {
   const sb = getSupabaseClient();
   if (!sb) return;
@@ -458,5 +491,6 @@ window.CondoCloud = {
   deleteResidentCloud,
   upsertRowCloud,
   deleteRowCloud,
+  uploadPhotoCloud,
   logoutCloud
 };

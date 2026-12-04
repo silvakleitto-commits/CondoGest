@@ -5784,7 +5784,43 @@ async function copyPendingPhoto(pendId, idx) {
   showToast(ok ? 'Imagem copiada! Cole (Ctrl+V) no WhatsApp.' : 'Não foi possível copiar automaticamente. Use o botão Baixar.');
 }
 
-function dispatchPendingWhatsApp(pendId) {
+async function ensurePendingPhotoUrls(photos, linkedTicket) {
+  const urls = [];
+  let updatedTicket = false;
+  if (window.CondoCloud && window.CondoCloud.isCloudEnabled && window.CondoCloud.isCloudEnabled() && typeof window.CondoCloud.uploadPhotoCloud === 'function') {
+    for (const ph of photos) {
+      if (!ph) continue;
+      if (ph.imageUrl && /^https?:\/\//i.test(ph.imageUrl)) {
+        urls.push(ph.imageUrl);
+        continue;
+      }
+      if (ph.imageData && /^https?:\/\//i.test(ph.imageData)) {
+        urls.push(ph.imageData);
+        continue;
+      }
+      if (ph.imageData) {
+        const uploadedUrl = await window.CondoCloud.uploadPhotoCloud(ph.imageData, 'pendencias');
+        if (uploadedUrl) {
+          ph.imageUrl = uploadedUrl;
+          urls.push(uploadedUrl);
+          updatedTicket = true;
+        }
+      }
+    }
+    if (updatedTicket) {
+      window.CondoData.saveDB(AppState.db);
+      if (linkedTicket) syncTicketRowCloud(linkedTicket);
+    }
+  } else {
+    photos.forEach(ph => {
+      if (ph?.imageUrl && /^https?:\/\//i.test(ph.imageUrl)) urls.push(ph.imageUrl);
+      else if (ph?.imageData && /^https?:\/\//i.test(ph.imageData)) urls.push(ph.imageData);
+    });
+  }
+  return urls;
+}
+
+async function dispatchPendingWhatsApp(pendId) {
   const p = (AppState.db.pendings || []).find(x => x.id === pendId);
   if (!p) return;
   const contactId = document.getElementById('pendEmergencyContactSelect')?.value || '';
@@ -5808,7 +5844,17 @@ function dispatchPendingWhatsApp(pendId) {
   if (dlInfo.extendedText) deadlineParts.push(dlInfo.extendedText);
   const deadlineText = deadlineParts.length > 0 ? deadlineParts.join(' · ') : 'A definir';
 
-  const msg = [
+  const needsUpload = photos.some(ph => ph && ph.imageData && !/^https?:\/\//i.test(ph.imageData) && !ph.imageUrl) &&
+    window.CondoCloud && window.CondoCloud.isCloudEnabled && window.CondoCloud.isCloudEnabled() && typeof window.CondoCloud.uploadPhotoCloud === 'function';
+
+  let waWin = null;
+  if (needsUpload && typeof window !== 'undefined' && typeof window.open === 'function') {
+    waWin = window.open('about:blank', '_blank');
+  }
+
+  const photoUrls = await ensurePendingPhotoUrls(photos, linkedTicket);
+
+  const lines = [
     `*DIRECIONAMENTO DE PENDÊNCIA*`,
     `*Edifício:* ${p.condoName || 'Condomínio'}`,
     `*Unidade:* ${unitText}`,
@@ -5816,16 +5862,25 @@ function dispatchPendingWhatsApp(pendId) {
     `*Resumo:* ${p.subtitle || '-'}`,
     `*Prioridade:* ${p.priority || 'Média'}`,
     `*Prazo:* ${deadlineText}`
-  ].join('\n');
+  ];
+  if (photoUrls.length > 0) {
+    lines.push(`*Foto(s):*`);
+    photoUrls.slice(0, 5).forEach(u => lines.push(u));
+  }
 
+  const msg = lines.join('\n');
   const url = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
-  const photosWithData = photos.filter(ph => ph && ph.imageData);
 
-  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+  if (waWin) {
+    waWin.location.href = url;
+  } else if (typeof window !== 'undefined' && typeof window.open === 'function') {
     window.open(url, '_blank', 'noopener');
   }
 
-  if (photosWithData.length > 0) {
+  const photosWithData = photos.filter(ph => ph && ph.imageData);
+  if (photoUrls.length > 0) {
+    showToast(`Direcionando pendência com ${photoUrls.length} foto(s) para ${contact.name}!`);
+  } else if (photosWithData.length > 0) {
     copyImageDataToClipboard(photosWithData[0].imageData).then(copied => {
       showToast(copied
         ? `WhatsApp aberto! Foto copiada — cole na conversa para enviar a imagem.`
