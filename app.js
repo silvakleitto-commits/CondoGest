@@ -920,8 +920,8 @@ function renderAdminMobileNav() {
   return `
     <button class="mobile-nav-btn ${s === 'adm-dashboard' ? 'active' : ''}" onclick="navigateAdmin('adm-dashboard')">${Icons.home}<span>Painel</span></button>
     <button class="mobile-nav-btn ${s === 'adm-condominios' ? 'active' : ''}" onclick="navigateAdmin('adm-condominios')">${Icons.building}<span>Prédios</span></button>
-    <button class="mobile-nav-btn ${s === 'adm-condominos' ? 'active' : ''}" onclick="navigateAdmin('adm-condominos')">${Icons.users}<span>Moradores</span></button>
-    <button class="mobile-nav-btn ${s === 'adm-agenda' || s === 'adm-vistoria' ? 'active' : ''}" onclick="navigateAdmin('adm-agenda')">${Icons.clipboard}<span>Vistorias</span></button>
+    <button class="mobile-nav-btn ${s === 'adm-vistoria' ? 'active' : ''}" onclick="navigateAdmin('adm-vistoria')">${Icons.clipboard}<span>Executar</span></button>
+    <button class="mobile-nav-btn ${s === 'adm-agenda' ? 'active' : ''}" onclick="navigateAdmin('adm-agenda')">${Icons.calendar}<span>Agenda</span></button>
     <button class="mobile-nav-btn ${s === 'adm-chamados' || s === 'adm-pendencias' ? 'active' : ''}" onclick="navigateAdmin('adm-chamados')">${Icons.megaphone}<span>Chamados</span></button>
   `;
 }
