@@ -49,6 +49,7 @@ const AppState = {
   admTicketsCondoFilter: 'Todos',
   admTicketsSearch: '',
   admAgendaCondoFilter: 'Todos',
+  admEmergenciaCondoFilter: 'Todos',
   relatorioTab: 'Resumo',
 
   authLoading: false,
@@ -78,7 +79,8 @@ const Icons = {
   chevronRight: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`,
   clipboard: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>`,
   building: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="9" y1="6" x2="9" y2="6.01"/><line x1="15" y1="6" x2="15" y2="6.01"/><line x1="9" y1="10" x2="9" y2="10.01"/><line x1="15" y1="10" x2="15" y2="10.01"/><line x1="9" y1="14" x2="9" y2="14.01"/><line x1="15" y1="14" x2="15" y2="14.01"/><path d="M9 22v-4h6v4"/></svg>`,
-  users: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`
+  users: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+  phone: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`
 };
 
 function showToast(msg) {
@@ -817,7 +819,7 @@ function isInspectorUser() {
 
 function hasAdminPermission(permKey) {
   if (!isInspectorUser()) return true;
-  if (['condominios', 'condominos', 'equipe', 'documentos', 'comunicados', 'espacos'].includes(permKey)) {
+  if (['condominios', 'condominos', 'equipe', 'documentos', 'comunicados', 'espacos', 'emergencia'].includes(permKey)) {
     return false;
   }
   const perms = AppState.db.currentUser?.admin?.permissions || {};
@@ -857,6 +859,7 @@ function renderAdminSidebarLinks() {
     ['adm-condominios', Icons.building, 'Condomínios', 'condominios'],
     ['adm-condominos', Icons.users, 'Condôminos', 'condominos'],
     ['adm-areas-comuns', Icons.calendar, 'Área Comum', 'espacos'],
+    ['adm-emergencia', Icons.phone, 'Contato de Emergência', 'emergencia'],
     ['adm-equipe', Icons.users, 'Equipe / Vistoriadores', 'equipe'],
     ['adm-agenda', Icons.calendar, 'Agenda de Vistorias', 'agenda'],
     ['adm-pendencias', Icons.wrench, 'Pendências', 'pendencias'],
@@ -928,6 +931,7 @@ function getAdminPageHeading() {
     'adm-condominios': 'Condomínios Administrados',
     'adm-condominos': 'Condôminos e Moradores',
     'adm-areas-comuns': 'Áreas Comuns e Reservas',
+    'adm-emergencia': 'Contatos de Emergência',
     'adm-equipe': 'Equipe e Permissões de Vistoriadores',
     'adm-agenda': 'Agenda de Vistorias',
     'adm-vistoria': 'Execução de Vistoria e Checklist',
@@ -1964,6 +1968,7 @@ function renderAdminViewport() {
     case 'adm-condominios': return hasAdminPermission('condominios') ? renderAdmCondominios() : renderAdmDashboard();
     case 'adm-condominos': return hasAdminPermission('condominos') ? renderAdmCondominos() : renderAdmDashboard();
     case 'adm-areas-comuns': return hasAdminPermission('espacos') ? renderAdmAreasComuns() : renderAdmDashboard();
+    case 'adm-emergencia': return hasAdminPermission('emergencia') ? renderAdmEmergencia() : renderAdmDashboard();
     case 'adm-equipe': return hasAdminPermission('equipe') ? renderAdmEquipe() : renderAdmDashboard();
     case 'adm-agenda': return hasAdminPermission('agenda') ? renderAdmAgenda() : renderAdmDashboard();
     case 'adm-vistoria': return hasAdminPermission('vistoria') ? renderAdmVistoria() : renderAdmDashboard();
@@ -2861,6 +2866,159 @@ function cancelAdminSpaceReservation(spaceId, brDate) {
     reservations: sp.reservations
   });
   showToast(`Reserva de ${brDate} cancelada.`);
+  renderAll();
+}
+
+function formatWhatsAppPhone(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10 || digits.length === 11) return '55' + digits;
+  return digits;
+}
+
+function renderAdmEmergencia() {
+  const condos = AppState.db.condos || [];
+  const allContacts = AppState.db.emergencyContacts || [];
+  const selectedCondo = AppState.admEmergenciaCondoFilter || 'Todos';
+  const contacts = allContacts.filter(c => {
+    if (selectedCondo === 'Todos') return true;
+    const cCondo = String(c.condoName || '').trim().toLowerCase();
+    return !cCondo || cCondo === 'todos' || cCondo === selectedCondo.trim().toLowerCase();
+  });
+
+  return `
+    <div class="section-header-row" style="flex-wrap:wrap;gap:10px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <label style="font-size:13px;font-weight:700;color:#475569;">Condomínio:</label>
+        <select class="form-control" style="max-width:260px;" onchange="AppState.admEmergenciaCondoFilter=this.value; renderAll();">
+          <option value="Todos" ${selectedCondo === 'Todos' ? 'selected' : ''}>Todos os condomínios (${allContacts.length})</option>
+          ${condos.map(c => `<option value="${escapeAttr(c.name)}" ${selectedCondo === c.name ? 'selected' : ''}>${c.name}</option>`).join('')}
+        </select>
+      </div>
+      <button class="btn-solid-sm" onclick="openNewEmergencyContactModal()">+ Novo Contato de Emergência</button>
+    </div>
+
+    ${contacts.length === 0 ? `
+      <div class="empty-state-box">
+        <div class="empty-icon">📞</div>
+        <h4>Nenhum contato de emergência cadastrado</h4>
+        <p>Cadastre eletricistas, encanadores, técnicos de elevador ou portarias 24h para direcionar pendências via WhatsApp.</p>
+        <button class="btn-solid-sm" onclick="openNewEmergencyContactModal()">+ Cadastrar Primeiro Contato</button>
+      </div>
+    ` : `
+      <div class="cards-grid-list">
+        ${contacts.map(c => {
+          const waPhone = formatWhatsAppPhone(c.phone);
+          return `
+            <div class="app-card">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <h4 style="font-size:15px;font-weight:700;color:#0f172a;">📞 ${c.name}</h4>
+                    <span class="status-badge info">${c.category || 'Geral'}</span>
+                  </div>
+                  <p style="font-size:13px;color:#15803d;font-weight:700;margin-top:6px;">WhatsApp: ${c.phone}</p>
+                  <p style="font-size:12px;color:#64748b;margin-top:4px;">🏢 ${c.condoName || 'Todos os condomínios'}${c.notes ? ` · ${c.notes}` : ''}</p>
+                </div>
+                <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+                  ${waPhone ? `<a href="https://wa.me/${waPhone}" target="_blank" rel="noopener" class="btn-solid-sm" style="background:#16a34a;text-decoration:none;">📲 Abrir WhatsApp</a>` : ''}
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn-outline-sm" style="padding:4px 8px;font-size:11.5px;" onclick="openNewEmergencyContactModal('${c.id}')">✏️ Editar</button>
+                    <button class="btn-outline-sm" style="padding:4px 8px;font-size:11.5px;color:#dc2626;border-color:#fecaca;" onclick="deleteEmergencyContact('${c.id}')">🗑️</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `}
+  `;
+}
+
+function openNewEmergencyContactModal(editId = '') {
+  const condos = AppState.db.condos || [];
+  const existing = editId ? (AppState.db.emergencyContacts || []).find(c => c.id === editId) : null;
+  const defaultCondo = existing ? existing.condoName : (AppState.admEmergenciaCondoFilter !== 'Todos' ? AppState.admEmergenciaCondoFilter : 'Todos');
+  const categories = ['Elétrica', 'Hidráulica', 'Elevador', 'Serralheria / Portão', 'Incêndio / Bombeiros', 'Limpeza', 'Geral'];
+
+  AppState.activeModal = {
+    title: existing ? `Editar Contato — ${existing.name}` : 'Novo Contato de Emergência',
+    html: `
+      <div class="form-group">
+        <label class="form-label">Nome / Empresa</label>
+        <input type="text" id="emgNameInput" class="form-control" value="${escapeAttr(existing?.name || '')}" placeholder="Ex: João Eletricista 24h" />
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div class="form-group">
+          <label class="form-label">Especialidade / Categoria</label>
+          <select id="emgCatInput" class="form-control">
+            ${categories.map(cat => `<option value="${cat}" ${existing?.category === cat ? 'selected' : ''}>${cat}</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">WhatsApp / Telefone (com DDD)</label>
+          <input type="text" id="emgPhoneInput" class="form-control" value="${escapeAttr(existing?.phone || '')}" placeholder="Ex: (55) 99999-9999" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Condomínio Atendido</label>
+        <select id="emgCondoInput" class="form-control">
+          <option value="Todos" ${!defaultCondo || defaultCondo === 'Todos' ? 'selected' : ''}>Todos os condomínios</option>
+          ${condos.map(c => `<option value="${escapeAttr(c.name)}" ${c.name === defaultCondo ? 'selected' : ''}>${c.name}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Observações (opcional)</label>
+        <input type="text" id="emgNotesInput" class="form-control" value="${escapeAttr(existing?.notes || '')}" placeholder="Ex: Plantão 24h, atendimento urgente" />
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button class="btn-outline-sm" onclick="closeModal()">Cancelar</button>
+        <button class="btn-primary-blue" style="width:auto;" onclick="saveEmergencyContact('${existing ? existing.id : ''}')">💾 Salvar Contato</button>
+      </div>
+    `
+  };
+  renderAll();
+}
+
+function saveEmergencyContact(editId = '') {
+  const name = document.getElementById('emgNameInput')?.value.trim() || '';
+  const phone = document.getElementById('emgPhoneInput')?.value.trim() || '';
+  const category = document.getElementById('emgCatInput')?.value || 'Geral';
+  const condoName = document.getElementById('emgCondoInput')?.value || 'Todos';
+  const notes = document.getElementById('emgNotesInput')?.value.trim() || '';
+
+  if (!name || !phone) {
+    showToast('Informe o nome e o telefone/WhatsApp do contato.');
+    return;
+  }
+  if (!Array.isArray(AppState.db.emergencyContacts)) AppState.db.emergencyContacts = [];
+
+  if (editId) {
+    const idx = AppState.db.emergencyContacts.findIndex(c => c.id === editId);
+    if (idx >= 0) {
+      AppState.db.emergencyContacts[idx] = { ...AppState.db.emergencyContacts[idx], name, phone, category, condoName, notes };
+    }
+  } else {
+    AppState.db.emergencyContacts.unshift({
+      id: 'emg-' + Date.now(),
+      name,
+      phone,
+      category,
+      condoName,
+      notes
+    });
+  }
+
+  window.CondoData.saveDB(AppState.db);
+  closeModal();
+  showToast(editId ? 'Contato de emergência atualizado!' : 'Contato de emergência cadastrado!');
+}
+
+function deleteEmergencyContact(contactId) {
+  AppState.db.emergencyContacts = (AppState.db.emergencyContacts || []).filter(c => c.id !== contactId);
+  window.CondoData.saveDB(AppState.db);
+  showToast('Contato removido.');
   renderAll();
 }
 
@@ -5530,6 +5688,90 @@ function syncPendingRowCloud(p) {
   });
 }
 
+function getPendingPhotos(p, linkedTicket) {
+  const photos = [];
+  if (Array.isArray(p?.photos)) photos.push(...p.photos);
+  if (Array.isArray(linkedTicket?.photos)) photos.push(...linkedTicket.photos);
+  const originMatch = String(p?.origin || '').match(/\((ins-[^)]+)\)/i);
+  if (originMatch) {
+    const ins = (AppState.db.inspections || []).find(i => i.id === originMatch[1]);
+    if (ins) {
+      (ins.checklist || []).forEach(chk => {
+        if (Array.isArray(chk.photos) && String(p?.title || '').toLowerCase().includes(String(chk.label || '').toLowerCase())) {
+          photos.push(...chk.photos);
+        }
+      });
+      if (photos.length === 0 && Array.isArray(ins.photos)) {
+        photos.push(...ins.photos);
+      }
+    }
+  }
+  return photos;
+}
+
+function getAvailableEmergencyContactsForCondo(condoName) {
+  const all = AppState.db.emergencyContacts || [];
+  const target = String(condoName || '').trim().toLowerCase();
+  const filtered = all.filter(c => {
+    const cCondo = String(c.condoName || '').trim().toLowerCase();
+    return !cCondo || cCondo === 'todos' || cCondo === target;
+  });
+  return filtered.length > 0 ? filtered : all;
+}
+
+function dispatchPendingWhatsApp(pendId) {
+  const p = (AppState.db.pendings || []).find(x => x.id === pendId);
+  if (!p) return;
+  const contactId = document.getElementById('pendEmergencyContactSelect')?.value || '';
+  const contact = (AppState.db.emergencyContacts || []).find(c => c.id === contactId);
+  if (!contact) {
+    showToast('Selecione um contato de emergência primeiro.');
+    return;
+  }
+  const waPhone = formatWhatsAppPhone(contact.phone);
+  if (!waPhone) {
+    showToast('Telefone/WhatsApp do contato inválido.');
+    return;
+  }
+
+  const linkedTicket = p.linkedTicketId ? (AppState.db.tickets || []).find(t => t.id === p.linkedTicketId) : null;
+  const dlInfo = linkedTicket ? getTicketDeadlineInfo(linkedTicket) : { deadline: p.deadline || '', extendedText: p.extendedText || '' };
+  const photos = getPendingPhotos(p, linkedTicket);
+  const unitText = linkedTicket?.unit || p.unit || 'Área Comum / Geral';
+  const deadlineParts = [];
+  if (dlInfo.deadline) deadlineParts.push(dlInfo.deadline);
+  if (dlInfo.extendedText) deadlineParts.push(dlInfo.extendedText);
+  const deadlineText = deadlineParts.length > 0 ? deadlineParts.join(' · ') : 'A definir';
+
+  const photoCaptions = photos
+    .map((ph, idx) => ph.caption || `Foto ${idx + 1}`)
+    .slice(0, 5)
+    .join(', ');
+  const photoText = photos.length > 0
+    ? `${photos.length} foto(s) registrada(s) no sistema${photoCaptions ? ` (${photoCaptions})` : ''}`
+    : 'Sem foto anexada';
+
+  const msg = [
+    `🚨 *DIRECIONAMENTO DE PENDÊNCIA*`,
+    `🏢 *Edifício:* ${p.condoName || 'Condomínio'}`,
+    `🚪 *Unidade:* ${unitText}`,
+    `📌 *Pendência:* ${p.title || '-'}`,
+    `📝 *Resumo:* ${p.subtitle || '-'}`,
+    `⚡ *Prioridade:* ${p.priority || 'Média'}`,
+    `⏱️ *Prazo:* ${deadlineText}`,
+    `📷 *Registro fotográfico:* ${photoText}`,
+    ``,
+    `Enviado para: ${contact.name} (${contact.category || 'Geral'})`
+  ].join('\n');
+
+  const url = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    window.open(url, '_blank', 'noopener');
+  }
+  showToast(`Direcionando pendência para ${contact.name} no WhatsApp!`);
+  return url;
+}
+
 function openPendingDetailModal(pendId) {
   const p = AppState.db.pendings.find(x => x.id === pendId);
   if (!p) return;
@@ -5540,12 +5782,15 @@ function openPendingDetailModal(pendId) {
   ].filter(Boolean)));
   const linkedTicket = p.linkedTicketId ? (AppState.db.tickets || []).find(t => t.id === p.linkedTicketId) : null;
   const dlInfo = linkedTicket ? getTicketDeadlineInfo(linkedTicket) : { deadline: p.deadline || '', extendedText: p.extendedText || '' };
+  const photos = getPendingPhotos(p, linkedTicket);
+  const emergencyContacts = getAvailableEmergencyContactsForCondo(p.condoName);
 
   AppState.activeModal = {
     title: `Editar Pendência: ${p.title}`,
     html: `
       <div style="font-size:12px;color:#64748b;margin-bottom:12px;">
         Origem: <strong>${p.origin || 'Manual'}</strong> · Registrada em <strong>${p.date || todayFormatted().slice(0, 5)}</strong>
+        ${linkedTicket?.unit ? ` · Unidade: <strong>${linkedTicket.unit}</strong>` : ''}
       </div>
 
       ${dlInfo.deadline || dlInfo.extendedText ? `
@@ -5588,6 +5833,37 @@ function openPendingDetailModal(pendId) {
             ${['Em análise', 'Resolvida'].map(st => `<option value="${st}" ${p.status === st ? 'selected' : ''}>${st === 'Em análise' ? 'Em aberto' : 'Resolvida'}</option>`).join('')}
           </select>
         </div>
+      </div>
+
+      ${photos.length > 0 ? `
+        <div style="margin-bottom:14px;">
+          <label class="form-label">📷 Registro Fotográfico (${photos.length})</label>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px;">
+            ${photos.map(ph => ph.imageData ? `
+              <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;background:#f8fafc;">
+                <img src="${ph.imageData}" alt="${escapeAttr(ph.caption || 'Foto')}" style="width:100%;height:70px;object-fit:cover;display:block;" />
+              </div>
+            ` : `
+              <div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px;font-size:11px;color:#475569;background:#f8fafc;">📷 ${ph.caption || 'Foto'}</div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      <div style="border-top:1px solid #e2e8f0;padding-top:12px;margin-bottom:14px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:12px;">
+        <label class="form-label" style="color:#166534;">📲 Direcionar Pendência (WhatsApp)</label>
+        ${emergencyContacts.length === 0 ? `
+          <p style="font-size:12px;color:#475569;margin:0;">
+            Nenhum contato de emergência cadastrado. ${!isInspectorUser() ? `<button type="button" class="btn-outline-sm" style="margin-left:6px;padding:3px 8px;font-size:11px;" onclick="closeModal(); navigateAdmin('adm-emergencia');">+ Cadastrar Contato</button>` : 'Solicite ao Gestor o cadastro na aba Contato de Emergência.'}
+          </p>
+        ` : `
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select id="pendEmergencyContactSelect" class="form-control" style="flex:1;min-width:200px;">
+              ${emergencyContacts.map(c => `<option value="${c.id}">${c.name} (${c.category || 'Geral'}) — ${c.phone}</option>`).join('')}
+            </select>
+            <button type="button" class="btn-solid-sm" style="background:#16a34a;" onclick="dispatchPendingWhatsApp('${p.id}')">📲 Direcionar Pendência</button>
+          </div>
+        `}
       </div>
 
       ${p.status !== 'Resolvida' ? `

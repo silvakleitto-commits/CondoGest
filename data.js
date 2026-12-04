@@ -53,7 +53,8 @@ const INITIAL_DATA = {
   pendings: [],
   documents: [],
   spaces: [],
-  notices: []
+  notices: [],
+  emergencyContacts: []
 };
 
 function createFreshDB() {
@@ -86,7 +87,8 @@ function normalizeDB(parsed) {
     pendings: Array.isArray(parsed.pendings) ? parsed.pendings : [],
     documents: Array.isArray(parsed.documents) ? parsed.documents : [],
     spaces: Array.isArray(parsed.spaces) ? parsed.spaces : [],
-    notices: Array.isArray(parsed.notices) ? parsed.notices : []
+    notices: Array.isArray(parsed.notices) ? parsed.notices : [],
+    emergencyContacts: Array.isArray(parsed.emergencyContacts) ? parsed.emergencyContacts : []
   };
 }
 
