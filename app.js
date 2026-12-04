@@ -3604,13 +3604,21 @@ function renderAdmPendencias() {
           if (p.priority === 'Urgente') badgeClass = 'overdue';
           if (p.priority === 'Baixa') badgeClass = 'info';
           if (p.status === 'Resolvida') badgeClass = 'paid';
+          const linkedTicket = p.linkedTicketId ? (AppState.db.tickets || []).find(t => t.id === p.linkedTicketId) : null;
+          const dlInfo = linkedTicket ? getTicketDeadlineInfo(linkedTicket) : { deadline: p.deadline || '', extendedText: p.extendedText || '' };
 
           return `
             <div class="app-card clickable" onclick="openPendingDetailModal('${p.id}')">
-              <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
                 <div>
                   <h4 style="font-size:15px;font-weight:700;color:#0f172a;">${p.title}</h4>
                   <p style="font-size:13px;color:#475569;margin-top:4px;">${p.subtitle}</p>
+                  ${dlInfo.deadline || dlInfo.extendedText ? `
+                    <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;font-size:11.5px;">
+                      ${dlInfo.deadline ? `<span style="background:#eff6ff;color:#1d4ed8;padding:3px 8px;border-radius:6px;font-weight:700;">⏱️ Prazo: ${dlInfo.deadline}</span>` : ''}
+                      ${dlInfo.extendedText ? `<span style="background:#fffbeb;color:#b45309;padding:3px 8px;border-radius:6px;font-weight:700;">⏳ ${dlInfo.extendedText}</span>` : ''}
+                    </div>
+                  ` : ''}
                   <p style="font-size:12px;color:#64748b;margin-top:8px;">🏢 ${p.condoName} · Origem: ${p.origin}</p>
                 </div>
                 <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
@@ -3618,6 +3626,7 @@ function renderAdmPendencias() {
                     ${p.status === 'Resolvida' ? '✓ Resolvida' : p.priority}
                   </span>
                   <span style="font-size:11.5px;color:#94a3b8;">${p.date}</span>
+                  <span style="font-size:11.5px;font-weight:700;color:#2563eb;">✏️ Editar</span>
                 </div>
               </div>
             </div>
@@ -4442,16 +4451,6 @@ function openTicketModal(side, ticketId) {
             ✓ Salvar Classificação / Prazo (Em andamento)
           </button>
 
-          <label class="form-label">Prorrogar Prazo (opcional)</label>
-          <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
-            <input type="number" id="ticketExtendAmount" class="form-control" value="24" min="1" style="max-width:90px;" />
-            <select id="ticketExtendUnit" class="form-control" style="max-width:120px;">
-              <option value="horas">horas</option>
-              <option value="dias">dias</option>
-            </select>
-            <button class="btn-outline-sm" onclick="extendTicketDeadline('${t.id}')">⏳ Prorrogar Prazo</button>
-          </div>
-
           <label class="form-label">Atualizar Status do Chamado</label>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <button class="btn-outline-sm" onclick="updateTicketStatus('${t.id}', 'Em andamento')">🔧 Em andamento</button>
@@ -4526,27 +4525,6 @@ function classifyAndSetTicketDeadline(ticketId) {
   openTicketModal('admin', t.id);
 }
 
-function extendTicketDeadline(ticketId) {
-  const t = AppState.db.tickets.find(x => x.id === ticketId);
-  if (!t) return;
-  const amount = Math.max(1, Number(document.getElementById('ticketExtendAmount')?.value || 24));
-  const unit = document.getElementById('ticketExtendUnit')?.value || 'horas';
-  const extMsg = `Prazo prorrogado em ${amount} ${unit}`;
-
-  t.extendedText = extMsg;
-  if (t.status === 'Aberto') t.status = 'Em andamento';
-  if (!Array.isArray(t.history)) t.history = [];
-  t.history.push({
-    date: todayFormatted(),
-    text: `${extMsg}.`
-  });
-
-  window.CondoData.saveDB(AppState.db);
-  syncTicketRowCloud(t);
-  showToast(extMsg);
-  openTicketModal('admin', t.id);
-}
-
 function updateTicketStatus(ticketId, newStatus) {
   const t = AppState.db.tickets.find(x => x.id === ticketId);
   if (!t) return;
@@ -4597,25 +4575,171 @@ function updateTicketStatus(ticketId, newStatus) {
   showToast(`Chamado ${t.id} atualizado para "${newStatus}"!`);
 }
 
+function syncPendingRowCloud(p) {
+  if (!p) return;
+  syncAdminRow('pendings', {
+    id: p.id,
+    title: p.title,
+    subtitle: p.subtitle,
+    condo_name: p.condoName,
+    date: p.date,
+    priority: p.priority,
+    status: p.status,
+    origin: p.origin,
+    linked_ticket_id: p.linkedTicketId
+  });
+}
+
 function openPendingDetailModal(pendId) {
   const p = AppState.db.pendings.find(x => x.id === pendId);
   if (!p) return;
+  const availableCondos = filterByInspectorCondos(AppState.db.condos, 'name');
+  const condoOptions = Array.from(new Set([
+    ...availableCondos.map(c => c.name).filter(Boolean),
+    p.condoName
+  ].filter(Boolean)));
+  const linkedTicket = p.linkedTicketId ? (AppState.db.tickets || []).find(t => t.id === p.linkedTicketId) : null;
+  const dlInfo = linkedTicket ? getTicketDeadlineInfo(linkedTicket) : { deadline: p.deadline || '', extendedText: p.extendedText || '' };
+
   AppState.activeModal = {
-    title: `Pendência: ${p.title}`,
+    title: `Editar Pendência: ${p.title}`,
     html: `
-      <p style="font-size:14px;font-weight:600;color:#0f172a;">${p.subtitle}</p>
-      <p style="font-size:12.5px;color:#64748b;margin:8px 0 16px;line-height:1.6;">
-        Condomínio: <strong>${p.condoName}</strong><br/>
-        Origem: <strong>${p.origin}</strong><br/>
-        Prioridade: <strong>${p.priority}</strong>
-      </p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div style="font-size:12px;color:#64748b;margin-bottom:12px;">
+        Origem: <strong>${p.origin || 'Manual'}</strong> · Registrada em <strong>${p.date || todayFormatted().slice(0, 5)}</strong>
+      </div>
+
+      ${dlInfo.deadline || dlInfo.extendedText ? `
+        <div style="margin-bottom:12px;display:flex;flex-wrap:wrap;gap:6px;font-size:12px;">
+          ${dlInfo.deadline ? `<span style="background:#eff6ff;color:#1d4ed8;padding:4px 10px;border-radius:6px;font-weight:700;">⏱️ Prazo: ${dlInfo.deadline}</span>` : ''}
+          ${dlInfo.extendedText ? `<span style="background:#fffbeb;color:#b45309;padding:4px 10px;border-radius:6px;font-weight:700;">⏳ ${dlInfo.extendedText}</span>` : ''}
+        </div>
+      ` : ''}
+
+      <div class="form-group">
+        <label class="form-label">Problema / Item</label>
+        <input type="text" id="pendEditTitle" class="form-control" value="${escapeAttr(p.title || '')}" />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Descrição / Providência</label>
+        <textarea id="pendEditSubtitle" class="form-control" rows="3">${p.subtitle || ''}</textarea>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:14px;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Condomínio</label>
+          ${condoOptions.length > 0 ? `
+            <select id="pendEditCondo" class="form-control">
+              ${condoOptions.map(cName => `<option value="${escapeAttr(cName)}" ${cName === p.condoName ? 'selected' : ''}>${cName}</option>`).join('')}
+            </select>
+          ` : `
+            <input type="text" id="pendEditCondo" class="form-control" value="${escapeAttr(p.condoName || '')}" />
+          `}
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Prioridade</label>
+          <select id="pendEditPriority" class="form-control">
+            ${['Urgente', 'Média', 'Baixa'].map(pr => `<option value="${pr}" ${p.priority === pr ? 'selected' : ''}>${pr}</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Status</label>
+          <select id="pendEditStatus" class="form-control">
+            ${['Em análise', 'Resolvida'].map(st => `<option value="${st}" ${p.status === st ? 'selected' : ''}>${st === 'Em análise' ? 'Em aberto' : 'Resolvida'}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      ${p.status !== 'Resolvida' ? `
+        <div style="border-top:1px solid #e2e8f0;padding-top:12px;margin-bottom:14px;">
+          <label class="form-label">Prorrogar Prazo ${linkedTicket ? '(exibido ao morador no chamado)' : '(opcional)'}</label>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="number" id="pendingExtendAmount" class="form-control" value="24" min="1" style="max-width:90px;" />
+            <select id="pendingExtendUnit" class="form-control" style="max-width:120px;">
+              <option value="horas">horas</option>
+              <option value="dias">dias</option>
+            </select>
+            <button class="btn-outline-sm" onclick="extendPendingDeadline('${p.id}')">⏳ Prorrogar Prazo</button>
+          </div>
+        </div>
+      ` : ''}
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;">
         <button class="btn-outline-sm" onclick="closeModal()">Fechar</button>
-        <button class="btn-solid-sm" style="background:#059669;" onclick="resolvePendingItem('${p.id}')">✓ Marcar Resolvida</button>
+        <button class="btn-primary-blue" style="width:auto;" onclick="savePendingEdit('${p.id}')">💾 Salvar Alterações</button>
+        ${p.status !== 'Resolvida' ? `<button class="btn-solid-sm" style="background:#059669;" onclick="resolvePendingItem('${p.id}')">✓ Marcar Resolvida</button>` : ''}
       </div>
     `
   };
   renderAll();
+}
+
+function savePendingEdit(pendId) {
+  const p = AppState.db.pendings.find(x => x.id === pendId);
+  if (!p) return;
+  const title = document.getElementById('pendEditTitle')?.value.trim() || '';
+  if (!title) {
+    showToast('Informe o título da pendência.');
+    return;
+  }
+  const subtitle = document.getElementById('pendEditSubtitle')?.value.trim() || 'Aguardando manutenção';
+  const condoName = document.getElementById('pendEditCondo')?.value.trim() || p.condoName || 'Condomínio';
+  const priority = document.getElementById('pendEditPriority')?.value || p.priority || 'Média';
+  const status = document.getElementById('pendEditStatus')?.value || p.status || 'Em análise';
+
+  p.title = title;
+  p.subtitle = subtitle;
+  p.condoName = condoName;
+  p.priority = priority;
+  p.status = status;
+
+  if (p.linkedTicketId) {
+    const t = AppState.db.tickets.find(x => x.id === p.linkedTicketId);
+    if (t) {
+      if (!Array.isArray(t.history)) t.history = [];
+      if (status === 'Resolvida' && t.status !== 'Concluído') {
+        t.status = 'Concluído';
+        t.history.push({ date: todayFormatted(), text: 'Pendência resolvida pela equipe de gestão.' });
+      } else if (status !== 'Resolvida' && t.status === 'Concluído') {
+        t.status = 'Em andamento';
+        t.history.push({ date: todayFormatted(), text: 'Pendência reaberta pela equipe de gestão.' });
+      }
+      syncTicketRowCloud(t);
+    }
+  }
+
+  window.CondoData.saveDB(AppState.db);
+  syncPendingRowCloud(p);
+  closeModal();
+  showToast('Pendência atualizada com sucesso!');
+}
+
+function extendPendingDeadline(pendId) {
+  const p = AppState.db.pendings.find(x => x.id === pendId);
+  if (!p) return;
+  const amount = Math.max(1, Number(document.getElementById('pendingExtendAmount')?.value || 24));
+  const unit = document.getElementById('pendingExtendUnit')?.value || 'horas';
+  const extMsg = `Prazo prorrogado em ${amount} ${unit}`;
+
+  p.extendedText = extMsg;
+  if (p.linkedTicketId) {
+    const t = AppState.db.tickets.find(x => x.id === p.linkedTicketId);
+    if (t) {
+      t.extendedText = extMsg;
+      if (t.status === 'Aberto') t.status = 'Em andamento';
+      if (!Array.isArray(t.history)) t.history = [];
+      t.history.push({
+        date: todayFormatted(),
+        text: `${extMsg}.`
+      });
+      syncTicketRowCloud(t);
+    }
+  }
+
+  window.CondoData.saveDB(AppState.db);
+  syncPendingRowCloud(p);
+  showToast(extMsg);
+  openPendingDetailModal(p.id);
 }
 
 function resolvePendingItem(pendId) {
@@ -4626,10 +4750,13 @@ function resolvePendingItem(pendId) {
       const t = AppState.db.tickets.find(x => x.id === p.linkedTicketId);
       if (t) {
         t.status = 'Concluído';
+        if (!Array.isArray(t.history)) t.history = [];
         t.history.push({ date: todayFormatted(), text: 'Pendência resolvida pela equipe de gestão.' });
+        syncTicketRowCloud(t);
       }
     }
     window.CondoData.saveDB(AppState.db);
+    syncPendingRowCloud(p);
   }
   closeModal();
   showToast('Pendência marcada como resolvida!');
