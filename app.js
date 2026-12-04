@@ -741,6 +741,7 @@ function renderAll() {
         </header>
 
         <main class="web-content-container">
+          ${!isRes ? renderAdminNewTicketAlertCard() : ''}
           ${isRes ? renderResidentViewport() : renderAdminViewport()}
         </main>
       </div>
@@ -1943,6 +1944,36 @@ function renderAdminViewport() {
   }
 }
 
+function renderAdminNewTicketAlertCard() {
+  if (!hasAdminPermission('chamados')) return '';
+  const visibleTickets = filterByInspectorCondos(AppState.db.tickets || []);
+  const openNewTickets = visibleTickets.filter(t => String(t.status || '').trim().toLowerCase() === 'aberto');
+  if (openNewTickets.length === 0) return '';
+
+  const alertClickAction = openNewTickets.length === 1
+    ? `AppState.admTicketsTab='Abertos'; navigateAdmin('adm-chamados'); openTicketModal('admin', '${openNewTickets[0].id}');`
+    : `AppState.admTicketsTab='Abertos'; navigateAdmin('adm-chamados');`;
+
+  return `
+    <div class="pulse-alert-card" onclick="${alertClickAction}">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <span class="pulse-dot-red"></span>
+        <div>
+          <div style="font-size:14.5px;font-weight:800;color:#991b1b;">
+            🚨 ${openNewTickets.length === 1 ? 'Novo chamado aberto por morador!' : `${openNewTickets.length} novos chamados abertos por moradores!`}
+          </div>
+          <div style="font-size:12.5px;color:#b91c1c;margin-top:2px;">
+            ${openNewTickets.length === 1
+              ? `${openNewTickets[0].condoName} (${openNewTickets[0].unit || 'Unidade'}) · ${openNewTickets[0].title}`
+              : `Condomínios: ${Array.from(new Set(openNewTickets.map(t => t.condoName))).join(', ')} · Clique para atender`}
+          </div>
+        </div>
+      </div>
+      <span style="font-size:12.5px;font-weight:800;color:#dc2626;white-space:nowrap;">Abrir Chamado →</span>
+    </div>
+  `;
+}
+
 function renderAdmDashboard() {
   const isInsp = isInspectorUser();
   const totalCondos = AppState.db.condos.length;
@@ -1966,13 +1997,8 @@ function renderAdmDashboard() {
   const pendInspections = totalInspections - doneInspections;
 
   const activeTickets = visibleTickets.filter(t => t.status !== 'Concluído').length;
-  const openNewTickets = visibleTickets.filter(t => t.status === 'Aberto');
   const activePendings = visiblePendings.filter(p => p.status !== 'Resolvida').length;
   const allowedCondos = AppState.db.currentUser?.admin?.allowedCondos || [];
-
-  const alertClickAction = openNewTickets.length === 1
-    ? `AppState.admTicketsTab='Abertos'; navigateAdmin('adm-chamados'); openTicketModal('admin', '${openNewTickets[0].id}');`
-    : `AppState.admTicketsTab='Abertos'; navigateAdmin('adm-chamados');`;
 
   return `
     ${isInsp ? `
@@ -1980,25 +2006,6 @@ function renderAdmDashboard() {
         <div style="font-size:13.5px;font-weight:700;color:#1e40af;">
           📋 Acesso de Vistoriador · Condomínios liberados: ${allowedCondos.includes('Todos') ? 'Todos' : (allowedCondos.join(', ') || 'Nenhum')}
         </div>
-      </div>
-    ` : ''}
-
-    ${openNewTickets.length > 0 && hasAdminPermission('chamados') ? `
-      <div class="pulse-alert-card" onclick="${alertClickAction}">
-        <div style="display:flex;align-items:center;gap:12px;">
-          <span class="pulse-dot-red"></span>
-          <div>
-            <div style="font-size:14.5px;font-weight:800;color:#991b1b;">
-              🚨 ${openNewTickets.length === 1 ? 'Novo chamado aberto por morador!' : `${openNewTickets.length} novos chamados abertos por moradores!`}
-            </div>
-            <div style="font-size:12.5px;color:#b91c1c;margin-top:2px;">
-              ${openNewTickets.length === 1
-                ? `${openNewTickets[0].condoName} (${openNewTickets[0].unit || 'Unidade'}) · ${openNewTickets[0].title}`
-                : `Condomínios: ${Array.from(new Set(openNewTickets.map(t => t.condoName))).join(', ')} · Clique para atender`}
-            </div>
-          </div>
-        </div>
-        <span style="font-size:12.5px;font-weight:800;color:#dc2626;white-space:nowrap;">Abrir Chamado →</span>
       </div>
     ` : ''}
 
@@ -5301,12 +5308,7 @@ function exportInspectionReportPDF() {
   }, 400);
 }
 
-window.addEventListener('DOMContentLoaded', async () => {
-  if (AppState.db.session && AppState.db.session.isLoggedIn && AppState.db.session.activeRole) {
-    AppState.viewMode = AppState.db.session.activeRole;
-  }
-  renderAll();
-
+async function refreshAdminWorkspaceCloud(skipRenderIfModal = false) {
   if (
     window.CondoCloud &&
     window.CondoCloud.isCloudEnabled() &&
@@ -5328,7 +5330,22 @@ window.addEventListener('DOMContentLoaded', async () => {
       AppState.db.spaces = workspace.spaces;
       AppState.db.notices = workspace.notices;
       window.CondoData.saveDB(AppState.db);
-      renderAll();
+      if (!(skipRenderIfModal && AppState.activeModal)) {
+        renderAll();
+      }
     }
   }
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+  if (AppState.db.session && AppState.db.session.isLoggedIn && AppState.db.session.activeRole) {
+    AppState.viewMode = AppState.db.session.activeRole;
+  }
+  renderAll();
+
+  await refreshAdminWorkspaceCloud(false);
+
+  setInterval(() => {
+    refreshAdminWorkspaceCloud(true);
+  }, 20000);
 });
