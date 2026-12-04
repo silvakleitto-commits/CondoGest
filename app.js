@@ -15,7 +15,7 @@ const AppState = {
   adminScreen: 'adm-dashboard', // 'adm-dashboard','adm-condominios','adm-condominos','adm-agenda','adm-vistoria','adm-pendencias','adm-chamados','adm-relatorio'
 
   // Abas internas
-  myTicketsTab: 'Todos',
+  myTicketsTab: 'Em aberto',
   docsTab: 'Regulamentos',
   reservasTab: 'Reservas',
   calendarYear: new Date().getFullYear(),
@@ -25,7 +25,7 @@ const AppState = {
   resReportEnd: new Date().toISOString().slice(0, 10),
   resReportError: '',
 
-  condosTab: 'Todos',
+  condosTab: 'Ativos',
   condosSearch: '',
   condominosTab: 'Lista', // 'Lista' | 'Importar'
   condominosSearch: '',
@@ -37,9 +37,9 @@ const AppState = {
   importProgressText: '',
   activeInspectionId: null,
   vistoriaTab: 'Checklist',
-  admPendingsTab: 'Todas',
+  admPendingsTab: 'Em análise',
   admPendingsCondoFilter: 'Todos',
-  admTicketsTab: 'Todos',
+  admTicketsTab: 'Abertos',
   admTicketsSearch: '',
   relatorioTab: 'Resumo',
 
@@ -1431,25 +1431,27 @@ function renderResMeusChamados() {
     if (tCpfDigits) return tCpfDigits === userCpfDigits;
     return t.author === user.fullName;
   });
-  const openCount = myTickets.filter(t => t.status !== 'Concluído').length;
+  const openCount = myTickets.filter(t => t.status === 'Aberto').length;
+  const inProgressCount = myTickets.filter(t => t.status === 'Em andamento').length;
+  const doneCount = myTickets.filter(t => t.status === 'Concluído').length;
 
   const filtered = myTickets.filter(t => {
-    if (AppState.myTicketsTab === 'Em aberto') return t.status !== 'Concluído';
+    if (AppState.myTicketsTab === 'Em andamento') return t.status === 'Em andamento';
     if (AppState.myTicketsTab === 'Concluídos') return t.status === 'Concluído';
-    return true;
+    return t.status === 'Aberto';
   });
 
   return `
     <div class="section-header-row">
       <div class="filter-tabs" style="margin-bottom:0;">
-        <button class="filter-pill ${AppState.myTicketsTab === 'Todos' ? 'active' : ''}" onclick="AppState.myTicketsTab='Todos'; renderAll();">
-          Todos (${myTickets.length})
-        </button>
         <button class="filter-pill ${AppState.myTicketsTab === 'Em aberto' ? 'active' : ''}" onclick="AppState.myTicketsTab='Em aberto'; renderAll();">
           Em aberto (${openCount})
         </button>
+        <button class="filter-pill ${AppState.myTicketsTab === 'Em andamento' ? 'active' : ''}" onclick="AppState.myTicketsTab='Em andamento'; renderAll();">
+          Em andamento (${inProgressCount})
+        </button>
         <button class="filter-pill ${AppState.myTicketsTab === 'Concluídos' ? 'active' : ''}" onclick="AppState.myTicketsTab='Concluídos'; renderAll();">
-          Concluídos
+          Concluídos (${doneCount})
         </button>
       </div>
       <button class="btn-solid-sm" onclick="navigateResident('res-novo-chamado')">+ Novo Chamado</button>
@@ -2094,13 +2096,14 @@ function renderAdmDashboard() {
 }
 
 function renderAdmCondominios() {
+  const activeCount = AppState.db.condos.filter(c => c.status === 'Ativo').length;
+  const inactiveCount = AppState.db.condos.filter(c => c.status !== 'Ativo').length;
   const condos = AppState.db.condos.filter(c => {
     const matchesSearch = c.name.toLowerCase().includes(AppState.condosSearch.toLowerCase()) ||
                           c.city.toLowerCase().includes(AppState.condosSearch.toLowerCase());
     if (!matchesSearch) return false;
-    if (AppState.condosTab === 'Ativos') return c.status === 'Ativo';
     if (AppState.condosTab === 'Inativos') return c.status !== 'Ativo';
-    return true;
+    return c.status === 'Ativo';
   });
 
   return `
@@ -2116,11 +2119,11 @@ function renderAdmCondominios() {
           oninput="AppState.condosSearch = this.value; renderAll();"
         />
         <div class="filter-tabs" style="margin-bottom:0;">
-          <button class="filter-pill ${AppState.condosTab === 'Todos' ? 'active' : ''}" onclick="AppState.condosTab='Todos'; renderAll();">
-            Todos (${AppState.db.condos.length})
-          </button>
           <button class="filter-pill ${AppState.condosTab === 'Ativos' ? 'active' : ''}" onclick="AppState.condosTab='Ativos'; renderAll();">
-            Ativos
+            Ativos (${activeCount})
+          </button>
+          <button class="filter-pill ${AppState.condosTab === 'Inativos' ? 'active' : ''}" onclick="AppState.condosTab='Inativos'; renderAll();">
+            Inativos (${inactiveCount})
           </button>
         </div>
       </div>
@@ -3528,14 +3531,18 @@ function renderAdmPendencias() {
     ? allByRole
     : allByRole.filter(p => (p.condoName || '').trim().toLowerCase() === selectedCondo.trim().toLowerCase());
 
+  const openCount = all.filter(p => p.status !== 'Resolvida').length;
   const urgentCount = all.filter(p => p.priority === 'Urgente' && p.status !== 'Resolvida').length;
+  const mediumCount = all.filter(p => p.priority === 'Média' && p.status !== 'Resolvida').length;
+  const lowCount = all.filter(p => p.priority === 'Baixa' && p.status !== 'Resolvida').length;
   const resolvedCount = all.filter(p => p.status === 'Resolvida').length;
 
   const filtered = all.filter(p => {
     if (AppState.admPendingsTab === 'Urgentes') return p.priority === 'Urgente' && p.status !== 'Resolvida';
-    if (AppState.admPendingsTab === 'Em análise') return p.status !== 'Resolvida';
+    if (AppState.admPendingsTab === 'Média') return p.priority === 'Média' && p.status !== 'Resolvida';
+    if (AppState.admPendingsTab === 'Baixa') return p.priority === 'Baixa' && p.status !== 'Resolvida';
     if (AppState.admPendingsTab === 'Resolvidas') return p.status === 'Resolvida';
-    return true;
+    return p.status !== 'Resolvida';
   });
 
   return `
@@ -3577,17 +3584,20 @@ function renderAdmPendencias() {
 
     <div class="section-header-row">
       <div class="filter-tabs" style="margin-bottom:0;">
-        <button class="filter-pill ${AppState.admPendingsTab === 'Todas' ? 'active' : ''}" onclick="AppState.admPendingsTab='Todas'; renderAll();">
-          Todas (${all.length})
-        </button>
         <button class="filter-pill ${AppState.admPendingsTab === 'Em análise' ? 'active' : ''}" onclick="AppState.admPendingsTab='Em análise'; renderAll();">
-          Em aberto
+          Em aberto (${openCount})
         </button>
         <button class="filter-pill ${AppState.admPendingsTab === 'Urgentes' ? 'active' : ''}" onclick="AppState.admPendingsTab='Urgentes'; renderAll();">
           ❗ Urgentes (${urgentCount})
         </button>
+        <button class="filter-pill ${AppState.admPendingsTab === 'Média' ? 'active' : ''}" onclick="AppState.admPendingsTab='Média'; renderAll();">
+          Média (${mediumCount})
+        </button>
+        <button class="filter-pill ${AppState.admPendingsTab === 'Baixa' ? 'active' : ''}" onclick="AppState.admPendingsTab='Baixa'; renderAll();">
+          Baixa (${lowCount})
+        </button>
         <button class="filter-pill ${AppState.admPendingsTab === 'Resolvidas' ? 'active' : ''}" onclick="AppState.admPendingsTab='Resolvidas'; renderAll();">
-          Resolvidas (${resolvedCount})
+          Concluídas (${resolvedCount})
         </button>
       </div>
       ${condoNames.length === 0 ? `<button class="btn-solid-sm" onclick="openNewPendingModal()">+ Nova Pendência</button>` : ''}
@@ -3642,14 +3652,18 @@ function renderAdmPendencias() {
 
 function renderAdmChamados() {
   const visibleTickets = filterByInspectorCondos(AppState.db.tickets);
+  const openCount = visibleTickets.filter(t => t.status === 'Aberto').length;
+  const inProgressCount = visibleTickets.filter(t => t.status === 'Em andamento').length;
+  const doneCount = visibleTickets.filter(t => t.status === 'Concluído').length;
+
   const filtered = visibleTickets.filter(t => {
     const matchesSearch = t.title.toLowerCase().includes(AppState.admTicketsSearch.toLowerCase()) ||
                           t.id.toLowerCase().includes(AppState.admTicketsSearch.toLowerCase()) ||
                           t.condoName.toLowerCase().includes(AppState.admTicketsSearch.toLowerCase());
     if (!matchesSearch) return false;
-    if (AppState.admTicketsTab === 'Abertos') return t.status === 'Aberto';
     if (AppState.admTicketsTab === 'Em andamento') return t.status === 'Em andamento';
-    return true;
+    if (AppState.admTicketsTab === 'Concluídos') return t.status === 'Concluído';
+    return t.status === 'Aberto';
   });
 
   return `
@@ -3665,14 +3679,14 @@ function renderAdmChamados() {
           oninput="AppState.admTicketsSearch = this.value; renderAll();"
         />
         <div class="filter-tabs" style="margin-bottom:0;">
-          <button class="filter-pill ${AppState.admTicketsTab === 'Todos' ? 'active' : ''}" onclick="AppState.admTicketsTab='Todos'; renderAll();">
-            Todos (${visibleTickets.length})
-          </button>
           <button class="filter-pill ${AppState.admTicketsTab === 'Abertos' ? 'active' : ''}" onclick="AppState.admTicketsTab='Abertos'; renderAll();">
-            Abertos
+            Em aberto (${openCount})
           </button>
           <button class="filter-pill ${AppState.admTicketsTab === 'Em andamento' ? 'active' : ''}" onclick="AppState.admTicketsTab='Em andamento'; renderAll();">
-            Em andamento
+            Em andamento (${inProgressCount})
+          </button>
+          <button class="filter-pill ${AppState.admTicketsTab === 'Concluídos' ? 'active' : ''}" onclick="AppState.admTicketsTab='Concluídos'; renderAll();">
+            Concluídos (${doneCount})
           </button>
         </div>
       </div>
