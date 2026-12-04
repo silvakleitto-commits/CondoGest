@@ -56,6 +56,7 @@ const AppState = {
   authLoading: false,
   publicView: 'landing', // 'landing' | 'login'
   draftPhotos: [],
+  mobileDrawerOpen: false,
   activeModal: null
 };
 
@@ -584,9 +585,15 @@ function switchProfileRole(role) {
   renderAll();
 }
 
+function toggleMobileDrawer(open) {
+  AppState.mobileDrawerOpen = typeof open === 'boolean' ? open : !AppState.mobileDrawerOpen;
+  renderAll();
+}
+
 function navigateResident(screen) {
   AppState.viewMode = 'resident';
   AppState.residentScreen = screen;
+  AppState.mobileDrawerOpen = false;
   AppState.activeModal = null;
   renderAll();
   if (screen === 'res-meus-chamados' || screen === 'res-home') {
@@ -598,6 +605,7 @@ function navigateAdmin(screen) {
   AppState.viewMode = 'admin';
   AppState.adminScreen = screen;
   AppState.selectedCondoId = null;
+  AppState.mobileDrawerOpen = false;
   AppState.activeModal = null;
   renderAll();
 }
@@ -703,15 +711,20 @@ function renderAll() {
 
   root.innerHTML = `
     <div class="web-app-layout">
-      <!-- Menu Lateral (Sidebar) -->
-      <aside class="web-sidebar">
+      ${AppState.mobileDrawerOpen ? `<div class="mobile-drawer-backdrop" onclick="toggleMobileDrawer(false)"></div>` : ''}
+
+      <!-- Menu Lateral (Sidebar / Drawer Mobile) -->
+      <aside class="web-sidebar ${AppState.mobileDrawerOpen ? 'drawer-open' : ''}">
         <div>
-          <div class="sidebar-brand">
-            <div class="sidebar-brand-logo">${Icons.buildingLogo}</div>
-            <div>
-              <h2>ProCondominios</h2>
-              <span>${portalLabel}</span>
+          <div class="sidebar-brand" style="justify-content:space-between;">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div class="sidebar-brand-logo">${Icons.buildingLogo}</div>
+              <div>
+                <h2>ProCondominios</h2>
+                <span>${portalLabel}</span>
+              </div>
             </div>
+            <button type="button" class="mobile-drawer-close" onclick="toggleMobileDrawer(false)" aria-label="Fechar menu">✕</button>
           </div>
 
           <nav class="sidebar-nav">
@@ -740,12 +753,15 @@ function renderAll() {
       <!-- Área Principal do Site -->
       <div class="web-main-area">
         <header class="web-topbar">
-          <div class="web-topbar-left">
-            <h1>${isRes ? getResidentPageHeading() : getAdminPageHeading()}</h1>
-            <p>${isRes
-              ? `${currentUser.fullName || 'Condômino'}`
-              : `Gestão Condominial — ${currentUser.dateLabel || todayFormatted()}`
-            }</p>
+          <div class="web-topbar-left" style="display:flex;align-items:center;gap:10px;">
+            <button type="button" class="mobile-menu-btn" onclick="toggleMobileDrawer(true)" aria-label="Abrir menu">☰</button>
+            <div>
+              <h1>${isRes ? getResidentPageHeading() : getAdminPageHeading()}</h1>
+              <p>${isRes
+                ? `${currentUser.fullName || 'Condômino'}`
+                : `Gestão Condominial — ${currentUser.dateLabel || todayFormatted()}`
+              }</p>
+            </div>
           </div>
 
           <div class="web-topbar-right">
@@ -762,7 +778,7 @@ function renderAll() {
       </div>
 
       <!-- Navegação Inferior apenas quando aberto em telas pequenas de smartphone -->
-      <nav class="mobile-bottom-nav">
+      <nav class="mobile-bottom-nav ${isRes ? 'res-nav' : ''}">
         ${isRes ? renderResidentMobileNav() : renderAdminMobileNav()}
       </nav>
     </div>

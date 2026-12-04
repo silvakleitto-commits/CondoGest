@@ -1105,8 +1105,11 @@ textarea.form-control {
   animation: slideUp 0.2s ease;
 }
 
-/* Barra Inferior Mobile (só aparece em telas pequenas de celular) */
-.mobile-bottom-nav {
+/* Barra Inferior Mobile & Drawer (só aparece em telas pequenas de celular) */
+.mobile-bottom-nav,
+.mobile-menu-btn,
+.mobile-drawer-close,
+.mobile-drawer-backdrop {
   display: none;
 }
 
@@ -1120,8 +1123,13 @@ textarea.form-control {
   to { transform: translateY(0); opacity: 1; }
 }
 
+@keyframes slideRight {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
 /* ==========================================================================
-   5. RESPONSIVIDADE PARA CELULAR E TABLET
+   5. RESPONSIVIDADE PARA CELULAR E TABLET (VISUAL APP MODERNO)
    ========================================================================== */
 @media (max-width: 960px) {
   .web-login-wrapper {
@@ -1130,52 +1138,213 @@ textarea.form-control {
   .web-login-hero {
     display: none;
   }
+
+  .mobile-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    background: #f8fafc;
+    color: #0f172a;
+    font-size: 20px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .mobile-drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(4px);
+    z-index: 110;
+    animation: fadeIn 0.18s ease;
+  }
+
   .web-sidebar {
     display: none;
   }
-  .web-topbar {
-    padding: 0 16px;
-    height: 60px;
+
+  .web-sidebar.drawer-open {
+    display: flex;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 280px;
+    max-width: 84vw;
+    z-index: 120;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    animation: slideRight 0.2s ease;
+    overflow-y: auto;
   }
-  .web-topbar-left h1 {
+
+  .mobile-drawer-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: none;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
     font-size: 16px;
+    cursor: pointer;
   }
+
+  .web-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    padding: 0 14px;
+    height: 62px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(10px);
+  }
+
+  .web-topbar-left h1 {
+    font-size: 17px;
+    line-height: 1.2;
+  }
+
   .web-topbar-left p {
     display: none;
   }
+
   .web-content-container {
-    padding: 16px 16px 84px;
+    padding: 14px 14px 96px;
   }
+
   .cards-grid-list {
     grid-template-columns: 1fr;
+    gap: 12px;
   }
+
+  .filter-tabs {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+    max-width: 100%;
+  }
+
+  .filter-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .filter-pill {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
   .mobile-bottom-nav {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
     height: 64px;
-    background: #fff;
-    border-top: 1px solid var(--border-color);
+    padding: 4px 6px;
+    border-radius: 20px;
+    background: rgba(15, 23, 42, 0.95);
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.32);
     z-index: 90;
   }
+
   .mobile-nav-btn {
     border: none;
     background: transparent;
+    border-radius: 14px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 3px;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 600;
-    color: #64748b;
+    color: #94a3b8;
     cursor: pointer;
+    transition: all 0.15s ease;
   }
+
+  .mobile-nav-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+
   .mobile-nav-btn.active {
-    color: #1d4ed8;
+    color: #ffffff;
+    background: rgba(37, 99, 235, 0.35);
+    box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.35);
+  }
+
+  .mobile-bottom-nav.res-nav .mobile-nav-btn.active {
+    background: rgba(16, 185, 129, 0.32);
+    box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.35);
+  }
+}
+
+@media (max-width: 640px) {
+  .kpi-grid-2x3 {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  .kpi-card {
+    padding: 14px 12px;
+    border-radius: 14px;
+  }
+
+  .kpi-top {
+    font-size: 12.5px;
+  }
+
+  .kpi-number {
+    font-size: 24px;
+    margin: 6px 0 2px;
+  }
+
+  .kpi-sub {
+    font-size: 11.5px;
+  }
+
+  .app-card {
+    border-radius: 16px;
+    padding: 15px;
+  }
+
+  .form-control,
+  select.form-control,
+  textarea.form-control {
+    font-size: 16px;
+  }
+
+  .modal-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .modal-card {
+    width: 100%;
+    max-width: 100%;
+    border-radius: 22px 22px 0 0;
+    max-height: 90vh;
+    animation: slideUp 0.22s ease;
+  }
+
+  .modal-card.maximized {
+    border-radius: 0;
+    max-height: 100vh;
+    height: 100vh;
   }
 }
 
