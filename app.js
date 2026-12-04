@@ -38,6 +38,7 @@ const AppState = {
   activeInspectionId: null,
   vistoriaTab: 'Checklist',
   admPendingsTab: 'Todas',
+  admPendingsCondoFilter: 'Todos',
   admTicketsTab: 'Todos',
   admTicketsSearch: '',
   relatorioTab: 'Resumo',
@@ -1464,6 +1465,7 @@ function renderResMeusChamados() {
           let badgeIcon = '⏳';
           if (t.status === 'Em andamento') { badgeClass = 'open'; badgeIcon = '🔔'; }
           if (t.status === 'Concluído') { badgeClass = 'paid'; badgeIcon = '✓'; }
+          const dlInfo = getTicketDeadlineInfo(t);
 
           return `
             <div class="app-card clickable" onclick="openTicketModal('resident', '${t.id}')">
@@ -1473,8 +1475,14 @@ function renderResMeusChamados() {
               </div>
               <h4 style="font-size:15px;font-weight:700;color:#0f172a;">${t.title}</h4>
               <p style="font-size:13px;color:#475569;margin-top:4px;">${t.description.slice(0, 80)}${t.description.length > 80 ? '...' : ''}</p>
+              ${dlInfo.deadline || dlInfo.extendedText ? `
+                <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;font-size:11.5px;">
+                  ${dlInfo.deadline ? `<span style="background:#eff6ff;color:#1d4ed8;padding:3px 8px;border-radius:6px;font-weight:700;">⏱️ Prazo: ${dlInfo.deadline}</span>` : ''}
+                  ${dlInfo.extendedText ? `<span style="background:#fffbeb;color:#b45309;padding:3px 8px;border-radius:6px;font-weight:700;">⏳ ${dlInfo.extendedText}</span>` : ''}
+                </div>
+              ` : ''}
               <div style="margin-top:12px;padding-top:10px;border-top:1px solid #f1f5f9;display:flex;justify-content:space-between;font-size:12px;color:#64748b;">
-                <span>${t.category}</span>
+                <span>${t.condoName || 'Condomínio'}</span>
                 <span>Aberto em ${t.date}</span>
               </div>
             </div>
@@ -1483,6 +1491,20 @@ function renderResMeusChamados() {
       </div>
     `}
   `;
+}
+
+function getTicketDeadlineInfo(t) {
+  let deadline = t?.deadline || '';
+  let extendedText = t?.extendedText || '';
+  const hist = Array.isArray(t?.history) ? t.history : [];
+  hist.forEach(h => {
+    const txt = String(h?.text || '');
+    const mDl = txt.match(/Prazo definido:\s*([^.]+)/i);
+    if (mDl) deadline = mDl[1].trim();
+    const mExt = txt.match(/(Prazo prorrogado em\s+[^.]+)/i);
+    if (mExt) extendedText = mExt[1].trim();
+  });
+  return { deadline, extendedText };
 }
 
 function renderResDocumentos() {
@@ -3189,7 +3211,20 @@ function completeInspection(insId) {
 }
 
 function renderAdmPendencias() {
-  const all = filterByInspectorCondos(AppState.db.pendings);
+  const allByRole = filterByInspectorCondos(AppState.db.pendings);
+  const condoNamesSet = new Set();
+  filterByInspectorCondos(AppState.db.condos, 'name').forEach(c => { if (c.name) condoNamesSet.add(c.name); });
+  allByRole.forEach(p => { if (p.condoName) condoNamesSet.add(p.condoName); });
+  const condoNames = Array.from(condoNamesSet);
+
+  const selectedCondo = (AppState.admPendingsCondoFilter === 'Todos' || condoNames.includes(AppState.admPendingsCondoFilter))
+    ? AppState.admPendingsCondoFilter
+    : 'Todos';
+
+  const all = selectedCondo === 'Todos'
+    ? allByRole
+    : allByRole.filter(p => (p.condoName || '').trim().toLowerCase() === selectedCondo.trim().toLowerCase());
+
   const urgentCount = all.filter(p => p.priority === 'Urgente' && p.status !== 'Resolvida').length;
   const resolvedCount = all.filter(p => p.status === 'Resolvida').length;
 
@@ -3201,6 +3236,42 @@ function renderAdmPendencias() {
   });
 
   return `
+    ${condoNames.length > 0 ? `
+      <div style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <label style="font-size:13px;font-weight:700;color:#475569;">Filtrar por Condomínio:</label>
+            <select id="admPendingsCondoSelect" class="form-control" style="max-width:280px;" onchange="AppState.admPendingsCondoFilter=this.value; renderAll();">
+              <option value="Todos" ${selectedCondo === 'Todos' ? 'selected' : ''}>Todos os condomínios (${allByRole.length})</option>
+              ${condoNames.map(cName => {
+                const cnt = allByRole.filter(p => p.condoName === cName && p.status !== 'Resolvida').length;
+                return `<option value="${escapeAttr(cName)}" ${selectedCondo === cName ? 'selected' : ''}>${cName} (${cnt} em aberto)</option>`;
+              }).join('')}
+            </select>
+          </div>
+          <button class="btn-solid-sm" onclick="openNewPendingModal()">+ Nova Pendência</button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;">
+          <div class="app-card clickable" onclick="AppState.admPendingsCondoFilter='Todos'; renderAll();" style="padding:12px;border-color:${selectedCondo === 'Todos' ? '#2563eb' : '#e2e8f0'};background:${selectedCondo === 'Todos' ? '#eff6ff' : '#ffffff'};">
+            <div style="font-size:12px;font-weight:700;color:#1d4ed8;">🏢 Todos</div>
+            <div style="font-size:18px;font-weight:800;color:#0f172a;margin-top:2px;">${allByRole.filter(p => p.status !== 'Resolvida').length} em aberto</div>
+          </div>
+          ${condoNames.map(cName => {
+            const openCnt = allByRole.filter(p => p.condoName === cName && p.status !== 'Resolvida').length;
+            const totalCnt = allByRole.filter(p => p.condoName === cName).length;
+            const isSel = selectedCondo === cName;
+            return `
+              <div class="app-card clickable" onclick="AppState.admPendingsCondoFilter='${escapeAttr(cName)}'; renderAll();" style="padding:12px;border-color:${isSel ? '#2563eb' : '#e2e8f0'};background:${isSel ? '#eff6ff' : '#ffffff'};">
+                <div style="font-size:12.5px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🏢 ${cName}</div>
+                <div style="font-size:12px;color:${openCnt > 0 ? '#d97706' : '#059669'};font-weight:700;margin-top:4px;">${openCnt} em aberto · ${totalCnt} total</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    ` : ''}
+
     <div class="section-header-row">
       <div class="filter-tabs" style="margin-bottom:0;">
         <button class="filter-pill ${AppState.admPendingsTab === 'Todas' ? 'active' : ''}" onclick="AppState.admPendingsTab='Todas'; renderAll();">
@@ -3216,14 +3287,14 @@ function renderAdmPendencias() {
           Resolvidas (${resolvedCount})
         </button>
       </div>
-      <button class="btn-solid-sm" onclick="openNewPendingModal()">+ Nova Pendência</button>
+      ${condoNames.length === 0 ? `<button class="btn-solid-sm" onclick="openNewPendingModal()">+ Nova Pendência</button>` : ''}
     </div>
 
     ${filtered.length === 0 ? `
       <div class="empty-state-box">
         <div class="empty-icon">⚠️</div>
         <h4>Nenhuma pendência encontrada</h4>
-        <p>Problemas identificados nas vistorias ou chamados abertos por moradores aparecem aqui.</p>
+        <p>${selectedCondo === 'Todos' ? 'Problemas identificados nas vistorias ou chamados abertos por moradores aparecem aqui.' : `Nenhuma pendência encontrada em ${selectedCondo}.`}</p>
         <button class="btn-solid-sm" onclick="openNewPendingModal()">+ Registrar Pendência</button>
       </div>
     ` : `
@@ -3258,7 +3329,8 @@ function renderAdmPendencias() {
 }
 
 function renderAdmChamados() {
-  const filtered = filterByInspectorCondos(AppState.db.tickets).filter(t => {
+  const visibleTickets = filterByInspectorCondos(AppState.db.tickets);
+  const filtered = visibleTickets.filter(t => {
     const matchesSearch = t.title.toLowerCase().includes(AppState.admTicketsSearch.toLowerCase()) ||
                           t.id.toLowerCase().includes(AppState.admTicketsSearch.toLowerCase()) ||
                           t.condoName.toLowerCase().includes(AppState.admTicketsSearch.toLowerCase());
@@ -3282,7 +3354,7 @@ function renderAdmChamados() {
         />
         <div class="filter-tabs" style="margin-bottom:0;">
           <button class="filter-pill ${AppState.admTicketsTab === 'Todos' ? 'active' : ''}" onclick="AppState.admTicketsTab='Todos'; renderAll();">
-            Todos (${AppState.db.tickets.length})
+            Todos (${visibleTickets.length})
           </button>
           <button class="filter-pill ${AppState.admTicketsTab === 'Abertos' ? 'active' : ''}" onclick="AppState.admTicketsTab='Abertos'; renderAll();">
             Abertos
@@ -3306,22 +3378,30 @@ function renderAdmChamados() {
     ` : `
       <div class="cards-grid-list">
         ${filtered.map(t => {
-          let badgeClass = 'info';
-          let label = t.priority;
-          if (t.status === 'Concluído') { badgeClass = 'paid'; label = '✓ Concluído'; }
-          else if (t.status === 'Em andamento') { badgeClass = 'open'; label = 'Em andamento'; }
-          else if (t.priority === 'Alta') { badgeClass = 'overdue'; label = 'Prioridade Alta'; }
-
+          let statusClass = 'info';
+          if (t.status === 'Concluído') statusClass = 'paid';
+          else if (t.status === 'Em andamento') statusClass = 'open';
+          const prioClass = (t.priority === 'Urgente' || t.priority === 'Alta') ? 'overdue' : t.priority === 'Baixa' ? 'info' : 'open';
+          const dlInfo = getTicketDeadlineInfo(t);
           const photoCount = Array.isArray(t.photos) ? t.photos.length : 0;
 
           return `
             <div class="app-card clickable" onclick="openTicketModal('admin', '${t.id}')">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <span style="font-size:12.5px;font-weight:700;color:#64748b;">${t.id} · ${t.category}</span>
-                <span class="status-badge ${badgeClass}">${label}</span>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:12.5px;font-weight:700;color:#64748b;">${t.id}</span>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <span class="status-badge ${prioClass}">Prioridade: ${t.priority || 'Média'}</span>
+                  <span class="status-badge ${statusClass}">${t.status === 'Concluído' ? '✓ Concluído' : t.status}</span>
+                </div>
               </div>
               <h4 style="font-size:15px;font-weight:700;color:#0f172a;">${t.title}</h4>
               <p style="font-size:13px;color:#475569;margin-top:4px;">${t.description}</p>
+              ${dlInfo.deadline || dlInfo.extendedText ? `
+                <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;font-size:11.5px;">
+                  ${dlInfo.deadline ? `<span style="background:#eff6ff;color:#1d4ed8;padding:3px 8px;border-radius:6px;font-weight:700;">⏱️ Prazo: ${dlInfo.deadline}</span>` : ''}
+                  ${dlInfo.extendedText ? `<span style="background:#fffbeb;color:#b45309;padding:3px 8px;border-radius:6px;font-weight:700;">⏳ ${dlInfo.extendedText}</span>` : ''}
+                </div>
+              ` : ''}
               <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid #f1f5f9;font-size:12px;color:#64748b;gap:8px;flex-wrap:wrap;">
                 <span>🏢 ${t.condoName} (${t.unit})</span>
                 <div style="display:flex;align-items:center;gap:8px;">
@@ -4003,18 +4083,25 @@ function openTicketModal(side, ticketId) {
 
   const isAdmin = side === 'admin' || AppState.viewMode === 'admin';
   const photos = Array.isArray(t.photos) ? t.photos : [];
+  const dlInfo = getTicketDeadlineInfo(t);
+  const prio = t.priority || 'Média';
+  const prioClass = (prio === 'Urgente' || prio === 'Alta') ? 'overdue' : prio === 'Baixa' ? 'info' : 'open';
 
   AppState.activeModal = {
     title: `${t.id} — ${t.title}`,
     html: `
-      <div style="display:flex;justify-content:space-between;margin-bottom:10px;">
-        <span class="status-badge info">${t.category}</span>
-        <span class="status-badge ${t.status === 'Concluído' ? 'paid' : 'open'}">${t.status}</span>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          ${isAdmin ? `<span class="status-badge ${prioClass}">Prioridade: ${prio}</span>` : `<span class="status-badge info">Chamado</span>`}
+        </div>
+        <span class="status-badge ${t.status === 'Concluído' ? 'paid' : t.status === 'Em andamento' ? 'open' : 'info'}">${t.status}</span>
       </div>
       <p style="font-size:13.5px;color:#334155;line-height:1.5;margin-bottom:12px;">${t.description}</p>
       <div style="font-size:12px;color:#64748b;margin-bottom:14px;">
         <div>🏢 <strong>Condomínio:</strong> ${t.condoName} (${t.unit})</div>
         <div>👤 <strong>Solicitante:</strong> ${t.author} · ${t.date}</div>
+        ${dlInfo.deadline ? `<div style="margin-top:4px;color:#1d4ed8;font-weight:700;">⏱️ Prazo de conclusão: ${dlInfo.deadline}</div>` : ''}
+        ${dlInfo.extendedText ? `<div style="margin-top:4px;color:#b45309;font-weight:700;">⏳ ${dlInfo.extendedText}</div>` : ''}
       </div>
 
       ${photos.length > 0 ? `
@@ -4035,7 +4122,7 @@ function openTicketModal(side, ticketId) {
 
       <h5 style="font-size:12.5px;font-weight:700;color:#0f172a;margin-bottom:6px;">Histórico de Atendimento</h5>
       <div style="background:#f8fafc;border-radius:8px;padding:10px;margin-bottom:14px;max-height:130px;overflow-y:auto;">
-        ${t.history.map(h => `
+        ${(t.history || []).map(h => `
           <div style="font-size:12px;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid #e2e8f0;">
             <strong style="color:#1d4ed8;">${h.date}:</strong> ${h.text}
           </div>
@@ -4043,7 +4130,28 @@ function openTicketModal(side, ticketId) {
       </div>
 
       ${isAdmin ? `
-        <div style="border-top:1px solid #e2e8f0;padding-top:12px;">
+        <div style="border-top:1px solid #e2e8f0;padding-top:12px;margin-bottom:12px;">
+          <label class="form-label">Classificar Prioridade e Definir Prazo (oculta prioridade ao morador)</label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+            <select id="ticketPrioSelect" class="form-control">
+              ${['Baixa', 'Média', 'Alta', 'Urgente'].map(p => `<option value="${p}" ${p === prio ? 'selected' : ''}>Prioridade: ${p}</option>`).join('')}
+            </select>
+            <input type="text" id="ticketDeadlineInput" class="form-control" value="${escapeAttr(dlInfo.deadline || '24h para a conclusão')}" placeholder="Ex: 24h para a conclusão" />
+          </div>
+          <button class="btn-primary-blue" style="margin-bottom:12px;" onclick="classifyAndSetTicketDeadline('${t.id}')">
+            ✓ Salvar Classificação / Prazo (Em andamento)
+          </button>
+
+          <label class="form-label">Prorrogar Prazo (opcional)</label>
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
+            <input type="number" id="ticketExtendAmount" class="form-control" value="24" min="1" style="max-width:90px;" />
+            <select id="ticketExtendUnit" class="form-control" style="max-width:120px;">
+              <option value="horas">horas</option>
+              <option value="dias">dias</option>
+            </select>
+            <button class="btn-outline-sm" onclick="extendTicketDeadline('${t.id}')">⏳ Prorrogar Prazo</button>
+          </div>
+
           <label class="form-label">Atualizar Status do Chamado</label>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <button class="btn-outline-sm" onclick="updateTicketStatus('${t.id}', 'Em andamento')">🔧 Em andamento</button>
@@ -4054,6 +4162,89 @@ function openTicketModal(side, ticketId) {
     `
   };
   renderAll();
+}
+
+function syncTicketRowCloud(t) {
+  if (!t) return;
+  syncAdminRow('tickets', {
+    id: t.id,
+    title: t.title,
+    category: t.category,
+    description: t.description,
+    date: t.date,
+    short_date: t.shortDate,
+    status: t.status,
+    priority: t.priority,
+    condo_name: t.condoName,
+    unit: t.unit,
+    author: t.author,
+    visible_to_resident: t.visibleToResident,
+    linked_pending_id: t.linkedPendingId,
+    photos: t.photos,
+    history: t.history
+  });
+}
+
+function classifyAndSetTicketDeadline(ticketId) {
+  const t = AppState.db.tickets.find(x => x.id === ticketId);
+  if (!t) return;
+  const newPrio = document.getElementById('ticketPrioSelect')?.value || 'Média';
+  const deadline = document.getElementById('ticketDeadlineInput')?.value.trim() || '24h para a conclusão';
+
+  t.priority = newPrio;
+  t.deadline = deadline;
+  if (t.status === 'Aberto') {
+    t.status = 'Em andamento';
+  }
+  if (!Array.isArray(t.history)) t.history = [];
+  t.history.push({
+    date: todayFormatted(),
+    text: `Chamado classificado pela gestão e colocado em andamento. Prazo definido: ${deadline}.`
+  });
+
+  if (t.linkedPendingId) {
+    const p = AppState.db.pendings.find(x => x.id === t.linkedPendingId);
+    if (p) {
+      p.priority = (newPrio === 'Urgente' || newPrio === 'Alta') ? 'Urgente' : newPrio;
+      syncAdminRow('pendings', {
+        id: p.id,
+        title: p.title,
+        subtitle: p.subtitle,
+        condo_name: p.condoName,
+        date: p.date,
+        priority: p.priority,
+        status: p.status,
+        origin: p.origin,
+        linked_ticket_id: p.linkedTicketId
+      });
+    }
+  }
+
+  window.CondoData.saveDB(AppState.db);
+  syncTicketRowCloud(t);
+  showToast(`Chamado ${t.id} classificado (${newPrio}) e em andamento!`);
+  openTicketModal('admin', t.id);
+}
+
+function extendTicketDeadline(ticketId) {
+  const t = AppState.db.tickets.find(x => x.id === ticketId);
+  if (!t) return;
+  const amount = Math.max(1, Number(document.getElementById('ticketExtendAmount')?.value || 24));
+  const unit = document.getElementById('ticketExtendUnit')?.value || 'horas';
+  const extMsg = `Prazo prorrogado em ${amount} ${unit}`;
+
+  t.extendedText = extMsg;
+  if (t.status === 'Aberto') t.status = 'Em andamento';
+  if (!Array.isArray(t.history)) t.history = [];
+  t.history.push({
+    date: todayFormatted(),
+    text: `${extMsg}.`
+  });
+
+  window.CondoData.saveDB(AppState.db);
+  syncTicketRowCloud(t);
+  showToast(extMsg);
+  openTicketModal('admin', t.id);
 }
 
 function updateTicketStatus(ticketId, newStatus) {
