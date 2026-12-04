@@ -1966,8 +1966,13 @@ function renderAdmDashboard() {
   const pendInspections = totalInspections - doneInspections;
 
   const activeTickets = visibleTickets.filter(t => t.status !== 'Concluído').length;
+  const openNewTickets = visibleTickets.filter(t => t.status === 'Aberto');
   const activePendings = visiblePendings.filter(p => p.status !== 'Resolvida').length;
   const allowedCondos = AppState.db.currentUser?.admin?.allowedCondos || [];
+
+  const alertClickAction = openNewTickets.length === 1
+    ? `AppState.admTicketsTab='Abertos'; navigateAdmin('adm-chamados'); openTicketModal('admin', '${openNewTickets[0].id}');`
+    : `AppState.admTicketsTab='Abertos'; navigateAdmin('adm-chamados');`;
 
   return `
     ${isInsp ? `
@@ -1975,6 +1980,25 @@ function renderAdmDashboard() {
         <div style="font-size:13.5px;font-weight:700;color:#1e40af;">
           📋 Acesso de Vistoriador · Condomínios liberados: ${allowedCondos.includes('Todos') ? 'Todos' : (allowedCondos.join(', ') || 'Nenhum')}
         </div>
+      </div>
+    ` : ''}
+
+    ${openNewTickets.length > 0 && hasAdminPermission('chamados') ? `
+      <div class="pulse-alert-card" onclick="${alertClickAction}">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span class="pulse-dot-red"></span>
+          <div>
+            <div style="font-size:14.5px;font-weight:800;color:#991b1b;">
+              🚨 ${openNewTickets.length === 1 ? 'Novo chamado aberto por morador!' : `${openNewTickets.length} novos chamados abertos por moradores!`}
+            </div>
+            <div style="font-size:12.5px;color:#b91c1c;margin-top:2px;">
+              ${openNewTickets.length === 1
+                ? `${openNewTickets[0].condoName} (${openNewTickets[0].unit || 'Unidade'}) · ${openNewTickets[0].title}`
+                : `Condomínios: ${Array.from(new Set(openNewTickets.map(t => t.condoName))).join(', ')} · Clique para atender`}
+            </div>
+          </div>
+        </div>
+        <span style="font-size:12.5px;font-weight:800;color:#dc2626;white-space:nowrap;">Abrir Chamado →</span>
       </div>
     ` : ''}
 
@@ -2879,27 +2903,49 @@ function openCompletedInspectionModal(insId, isMaximized = false) {
 
         <div style="font-size:13px;font-weight:800;color:#0f172a;margin-bottom:8px;">Checklist (${checkedItems}/${totalItems} OK)</div>
         <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:16px;">
-          ${checklist.map(item => `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-radius:8px;border:1px solid ${item.checked ? '#d1fae5' : '#fecaca'};background:${item.checked ? '#f0fdf4' : '#fef2f2'};">
-              <div>
-                <div style="font-size:13px;font-weight:600;color:#0f172a;">${item.name}</div>
-                ${item.note ? `<div style="font-size:11.5px;color:#64748b;">${item.note}</div>` : ''}
+          ${checklist.map(item => {
+            const itemPhotos = [
+              ...(Array.isArray(item.photos) ? item.photos : []),
+              ...photos.filter(p => p.checklistItemId === item.id)
+            ];
+            return `
+              <div style="padding:8px 12px;border-radius:8px;border:1px solid ${item.checked ? '#d1fae5' : '#fecaca'};background:${item.checked ? '#f0fdf4' : '#fef2f2'};">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <div>
+                    <div style="font-size:13px;font-weight:600;color:#0f172a;">${item.name}</div>
+                    ${item.note ? `<div style="font-size:11.5px;color:#64748b;">${item.note}</div>` : ''}
+                  </div>
+                  <span class="status-badge ${item.checked ? 'paid' : 'overdue'}">${item.checked ? '✓ OK' : '⚠️ Pendente'}</span>
+                </div>
+                ${itemPhotos.length > 0 ? `
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                    ${itemPhotos.map(p => p.imageData ? `
+                      <img src="${p.imageData}" alt="${escapeAttr(p.caption || item.name)}" onclick="openPhotoZoomModal('${p.imageData}', '${escapeAttr(p.caption || item.name)}')" style="width:56px;height:56px;object-fit:cover;border-radius:6px;border:1px solid #cbd5e1;cursor:pointer;" />
+                    ` : '').join('')}
+                  </div>
+                ` : ''}
               </div>
-              <span class="status-badge ${item.checked ? 'paid' : 'overdue'}">${item.checked ? '✓ OK' : '⚠️ Pendente'}</span>
-            </div>
-          `).join('')}
+            `;
+          }).join('')}
         </div>
 
         ${relatedPendings.length > 0 ? `
           <div style="font-size:13px;font-weight:800;color:#0f172a;margin-bottom:8px;">Pendências Vinculadas (${relatedPendings.length})</div>
           <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:16px;">
             ${relatedPendings.map(p => `
-              <div style="padding:8px 12px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;display:flex;justify-content:space-between;align-items:center;">
-                <div>
+              <div style="padding:8px 12px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <div style="flex:1;">
                   <div style="font-size:13px;font-weight:700;color:#0f172a;">${p.title}</div>
                   <div style="font-size:11.5px;color:#64748b;">${p.subtitle}</div>
                 </div>
-                <span class="status-badge ${p.status === 'Resolvida' ? 'paid' : 'open'}">${p.status}</span>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span class="status-badge ${p.status === 'Resolvida' ? 'paid' : 'open'}">${p.status === 'Resolvida' ? '✓ Concluída' : p.status}</span>
+                  ${p.status !== 'Resolvida' ? `
+                    <button type="button" class="btn-solid-sm" style="background:#059669;padding:5px 10px;font-size:11.5px;" onclick="resolvePendingFromInspectionModal('${ins.id}', '${p.id}')">
+                      ✓ Concluir
+                    </button>
+                  ` : ''}
+                </div>
               </div>
             `).join('')}
           </div>
@@ -2998,6 +3044,141 @@ function renderAdmAgenda() {
   `;
 }
 
+function resolvePendingFromInspectionModal(insId, pendId) {
+  const p = (AppState.db.pendings || []).find(x => x.id === pendId);
+  if (p) {
+    p.status = 'Resolvida';
+    if (p.linkedTicketId) {
+      const t = (AppState.db.tickets || []).find(x => x.id === p.linkedTicketId);
+      if (t) {
+        t.status = 'Concluído';
+        if (!Array.isArray(t.history)) t.history = [];
+        t.history.push({ date: todayFormatted(), text: 'Pendência resolvida pela equipe de gestão.' });
+        syncTicketRowCloud(t);
+      }
+    }
+    syncAdminRow('pendings', {
+      id: p.id,
+      title: p.title,
+      subtitle: p.subtitle,
+      condo_name: p.condoName,
+      date: p.date,
+      priority: p.priority,
+      status: p.status,
+      origin: p.origin,
+      linked_ticket_id: p.linkedTicketId
+    });
+    window.CondoData.saveDB(AppState.db);
+    showToast('Pendência marcada como concluída!');
+  }
+  openCompletedInspectionModal(insId);
+}
+
+function startImmediateInspection() {
+  const condoName = document.getElementById('quickStartCondoSelect')?.value.trim() || '';
+  if (!condoName) {
+    showToast('Selecione ou informe o condomínio para iniciar a vistoria.');
+    return;
+  }
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const newIns = {
+    id: 'vist-' + Date.now(),
+    condoName,
+    type: 'Vistoria periódica',
+    date: todayFormatted(),
+    time: `${hh}:${mm}`,
+    status: 'Em andamento',
+    inspector: AppState.db.currentUser.admin.fullName || 'Gestor',
+    observations: '',
+    photos: [],
+    checklist: [
+      { id: 'c1-' + Date.now(), name: 'Hall de entrada', category: 'Áreas comuns', checked: false, rating: 'Bom', note: '', photos: [] },
+      { id: 'c2-' + Date.now(), name: 'Elevadores', category: 'Áreas comuns', checked: false, rating: 'Bom', note: '', photos: [] },
+      { id: 'c3-' + Date.now(), name: 'Escada de emergência', category: 'Áreas comuns', checked: false, rating: 'Bom', note: '', photos: [] },
+      { id: 'c4-' + Date.now(), name: 'Garagens', category: 'Áreas comuns', checked: false, rating: 'Bom', note: '', photos: [] },
+      { id: 'c5-' + Date.now(), name: 'Salão de festas / Lazer', category: 'Áreas comuns', checked: false, rating: 'Bom', note: '', photos: [] },
+      ...(AppState.db.globalChecklistItems || []).map((g, idx) => ({
+        id: 'cg-' + Date.now() + '-' + idx,
+        name: g.name,
+        category: 'Geral',
+        checked: false,
+        rating: 'Bom',
+        note: g.note || '',
+        photos: []
+      }))
+    ]
+  };
+  AppState.db.inspections.unshift(newIns);
+  AppState.activeInspectionId = newIns.id;
+  AppState.vistoriaTab = 'Checklist';
+  window.CondoData.saveDB(AppState.db);
+  syncInspectionCloud(newIns);
+  showToast(`Vistoria iniciada em ${condoName}!`);
+  renderAll();
+}
+
+function triggerChecklistItemPhoto(insId, chkId) {
+  AppState.pendingChkPhotoTarget = { insId, chkId };
+  const input = document.getElementById('chkItemPhotoInput');
+  if (input) input.click();
+}
+
+function handleChecklistItemPhotoFile(event) {
+  const file = event.target.files && event.target.files[0];
+  const target = AppState.pendingChkPhotoTarget;
+  if (!file || !target) return;
+
+  const ins = (AppState.db.inspections || []).find(i => i.id === target.insId);
+  const item = ins ? (ins.checklist || []).find(c => c.id === target.chkId) : null;
+  if (!ins || !item) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      const maxDim = 900;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      const imageData = canvas.toDataURL('image/jpeg', 0.78);
+      const photoObj = {
+        id: 'ph-' + Date.now(),
+        area: item.name,
+        checklistItemId: item.id,
+        caption: `${item.name} (${file.name.slice(0, 18)})`,
+        date: todayFormatted(),
+        tag: item.checked ? 'Conforme' : 'Registro de Campo',
+        imageData
+      };
+      if (!Array.isArray(item.photos)) item.photos = [];
+      item.photos.push(photoObj);
+      if (!Array.isArray(ins.photos)) ins.photos = [];
+      ins.photos.unshift(photoObj);
+      AppState.pendingChkPhotoTarget = null;
+      window.CondoData.saveDB(AppState.db);
+      syncInspectionCloud(ins);
+      showToast(`Foto anexada ao item "${item.name}"!`);
+      renderAll();
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
 function openInspectionScreen(insId) {
   const ins = (AppState.db.inspections || []).find(i => i.id === insId);
   if (ins && isInspectionCompleted(ins)) {
@@ -3010,19 +3191,40 @@ function openInspectionScreen(insId) {
 }
 
 function renderAdmVistoria() {
+  const availableCondos = filterByInspectorCondos(AppState.db.condos, 'name');
   const visibleInspections = filterByInspectorCondos(AppState.db.inspections);
   const pendingInspections = visibleInspections.filter(i => !isInspectionCompleted(i));
   const ins = pendingInspections.find(i => i.id === AppState.activeInspectionId) || pendingInspections[0];
 
   if (!ins) {
     return `
-      <div class="empty-state-box">
-        <div class="empty-icon">✅</div>
-        <h4>Nenhuma vistoria pendente para execução</h4>
-        <p>As vistorias concluídas saem automaticamente desta fila e ficam disponíveis na Agenda e em Relatórios em PDF para consulta de pendências e fotos.</p>
-        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:8px;">
-          <button class="btn-solid-sm" onclick="openNewInspectionModal()">+ Agendar Nova Vistoria</button>
-          <button class="btn-outline-sm" onclick="navigateAdmin('adm-relatorio')">📑 Ver Relatórios / Concluídas</button>
+      <div class="app-card" style="max-width:620px;margin:0 auto;">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
+          <div class="shortcut-icon blue">${Icons.clipboard}</div>
+          <div>
+            <h3 style="font-size:17px;font-weight:800;color:#0f172a;margin:0;">Iniciar Vistoria</h3>
+            <p style="font-size:13px;color:#64748b;margin:2px 0 0;">Escolha o condomínio abaixo para iniciar a vistoria imediatamente (não precisa agendar antes).</p>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Qual condomínio deseja vistoriar?</label>
+          ${availableCondos.length > 0 ? `
+            <select id="quickStartCondoSelect" class="form-control">
+              ${availableCondos.map(c => `<option value="${escapeAttr(c.name)}">${c.name}</option>`).join('')}
+            </select>
+          ` : `
+            <input type="text" id="quickStartCondoSelect" class="form-control" placeholder="Digite o nome do condomínio" />
+          `}
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn-primary-blue" style="flex:1;" onclick="startImmediateInspection()">
+            ▶️ Iniciar Vistoria Agora
+          </button>
+          <button type="button" class="btn-outline-sm" onclick="navigateAdmin('adm-relatorio')">
+            📑 Ver Concluídas / PDF
+          </button>
         </div>
       </div>
     `;
@@ -3035,18 +3237,30 @@ function renderAdmVistoria() {
   ];
 
   return `
-    <div class="section-header-row" style="margin-bottom:14px;flex-wrap:wrap;gap:10px;">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;">
-        <label style="font-size:13px;font-weight:700;color:#475569;">Condomínio / Vistoria:</label>
-        <select id="admVistoriaSelect" class="form-control" style="max-width:380px;" onchange="AppState.activeInspectionId=this.value; renderAll();">
-          ${pendingInspections.map(v => `
-            <option value="${escapeAttr(v.id)}" ${v.id === ins.id ? 'selected' : ''}>
-              ${v.condoName} · ${v.type} (${v.date} ${v.time || ''})
-            </option>
-          `).join('')}
-        </select>
+    <div class="app-card" style="margin-bottom:14px;padding:12px 16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;">
+          <label style="font-size:12.5px;font-weight:700;color:#475569;">Vistoria em andamento:</label>
+          <select id="admVistoriaSelect" class="form-control" style="max-width:340px;" onchange="AppState.activeInspectionId=this.value; renderAll();">
+            ${pendingInspections.map(v => `
+              <option value="${escapeAttr(v.id)}" ${v.id === ins.id ? 'selected' : ''}>
+                ${v.condoName} · ${v.type} (${v.date} ${v.time || ''})
+              </option>
+            `).join('')}
+          </select>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          ${availableCondos.length > 0 ? `
+            <select id="quickStartCondoSelect" class="form-control" style="max-width:220px;">
+              ${availableCondos.map(c => `<option value="${escapeAttr(c.name)}">${c.name}</option>`).join('')}
+            </select>
+            <button type="button" class="btn-solid-sm" onclick="startImmediateInspection()">▶️ Iniciar Nova</button>
+          ` : `
+            <button type="button" class="btn-outline-sm" onclick="openNewInspectionModal()">+ Nova Vistoria</button>
+          `}
+        </div>
       </div>
-      <button class="btn-outline-sm" onclick="openNewInspectionModal()">+ Agendar Outra</button>
     </div>
 
     <div class="app-card" style="margin-bottom:20px;">
@@ -3082,23 +3296,50 @@ function renderAdmVistoria() {
     </div>
 
     ${AppState.vistoriaTab === 'Checklist' ? `
+      <input type="file" id="chkItemPhotoInput" accept="image/*" style="display:none;" onchange="handleChecklistItemPhotoFile(event)" />
       <div>
-        ${ins.checklist.map(item => `
-          <div class="checklist-row" onclick="toggleChecklistItem('${ins.id}', '${item.id}')">
-            <div class="checklist-left">
-              <div class="chk-box ${item.checked ? 'checked' : ''}">
-                ${item.checked ? Icons.check : ''}
+        ${ins.checklist.map(item => {
+          const itemPhotos = [
+            ...(Array.isArray(item.photos) ? item.photos : []),
+            ...(ins.photos || []).filter(p => p.checklistItemId === item.id && !(item.photos || []).some(ip => ip.id === p.id))
+          ];
+          return `
+            <div class="checklist-row" onclick="toggleChecklistItem('${ins.id}', '${item.id}')" style="flex-direction:column;align-items:stretch;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                <div class="checklist-left">
+                  <div class="chk-box ${item.checked ? 'checked' : ''}">
+                    ${item.checked ? Icons.check : ''}
+                  </div>
+                  <div>
+                    <div style="font-size:14px;font-weight:600;color:#0f172a;">${item.name}</div>
+                    ${item.note ? `<div style="font-size:12px;color:#64748b;">${item.note}</div>` : ''}
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                  <button
+                    type="button"
+                    class="btn-outline-sm"
+                    style="padding:5px 10px;font-size:12px;"
+                    onclick="event.stopPropagation(); triggerChecklistItemPhoto('${ins.id}', '${item.id}')"
+                    title="Anexar foto deste item"
+                  >
+                    📷 Anexar Foto
+                  </button>
+                  <span class="status-badge ${item.checked ? 'paid' : 'open'}">
+                    ${item.checked ? '✓ Verificado' : 'Pendente'}
+                  </span>
+                </div>
               </div>
-              <div>
-                <div style="font-size:14px;font-weight:600;color:#0f172a;">${item.name}</div>
-                ${item.note ? `<div style="font-size:12px;color:#64748b;">${item.note}</div>` : ''}
-              </div>
+              ${itemPhotos.length > 0 ? `
+                <div style="display:flex;gap:8px;flex-wrap:wrap;padding-left:34px;">
+                  ${itemPhotos.map(p => p.imageData ? `
+                    <img src="${p.imageData}" alt="${escapeAttr(p.caption || item.name)}" onclick="event.stopPropagation(); openPhotoZoomModal('${p.imageData}', '${escapeAttr(p.caption || item.name)}')" style="width:54px;height:54px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;cursor:pointer;" />
+                  ` : '').join('')}
+                </div>
+              ` : ''}
             </div>
-            <span class="status-badge ${item.checked ? 'paid' : 'open'}">
-              ${item.checked ? '✓ Verificado' : 'Pendente'}
-            </span>
-          </div>
-        `).join('')}
+          `;
+        }).join('')}
       </div>
     ` : ''}
 
