@@ -7444,7 +7444,29 @@ async function refreshResidentWorkspaceCloud(skipRenderIfModal = false) {
   }
 }
 
+function syncMobileBottomNavViewport() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  const docEl = document.documentElement;
+  if (!docEl || !docEl.style) return;
+  const vv = window.visualViewport;
+  let bottomOffset = 0;
+  if (vv) {
+    const layoutH = docEl.clientHeight || window.innerHeight || vv.height;
+    const visibleBottom = vv.height + (vv.offsetTop || 0);
+    bottomOffset = Math.max(0, Math.round(layoutH - visibleBottom));
+  }
+  docEl.style.setProperty('--vv-bottom-offset', `${bottomOffset}px`);
+}
+
 window.addEventListener('DOMContentLoaded', async () => {
+  syncMobileBottomNavViewport();
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncMobileBottomNavViewport);
+    window.visualViewport.addEventListener('scroll', syncMobileBottomNavViewport);
+  }
+  window.addEventListener('resize', syncMobileBottomNavViewport);
+  window.addEventListener('orientationchange', syncMobileBottomNavViewport);
+
   if (AppState.db.session && AppState.db.session.isLoggedIn && AppState.db.session.activeRole) {
     AppState.viewMode = AppState.db.session.activeRole;
   }

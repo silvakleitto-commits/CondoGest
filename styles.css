@@ -1216,8 +1216,13 @@ textarea.form-control {
     display: none;
   }
 
+  .web-app-layout {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
   .web-content-container {
-    padding: 14px 14px 96px;
+    padding: 14px 14px calc(104px + env(safe-area-inset-bottom, 0px) + var(--vv-bottom-offset, 0px));
   }
 
   .cards-grid-list {
@@ -1247,17 +1252,18 @@ textarea.form-control {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     position: fixed;
-    bottom: 10px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px) + var(--vv-bottom-offset, 0px));
     left: 10px;
     right: 10px;
     height: 64px;
     padding: 4px 6px;
     border-radius: 20px;
-    background: rgba(15, 23, 42, 0.95);
+    background: rgba(15, 23, 42, 0.96);
     backdrop-filter: blur(14px);
     border: 1px solid rgba(255, 255, 255, 0.12);
     box-shadow: 0 12px 32px rgba(15, 23, 42, 0.32);
     z-index: 90;
+    transition: bottom 0.15s ease-out;
   }
 
   .mobile-nav-btn {
